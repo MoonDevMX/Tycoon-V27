@@ -273,6 +273,80 @@ export default function StreamingDetail() {
             </Text>
           </TouchableOpacity>
         )}
+        {showAddCatalog && playerOwnUnstreamedReleased.length > 0 && (
+          <View style={s.quickAddBar} testID="quick-add-bar">
+            <Text style={s.quickAddLbl}>QUICK ADD (all to all tiers):</Text>
+            <View style={s.quickAddRow}>
+              <TouchableOpacity
+                style={[s.quickAddChip, { backgroundColor: T.green, borderColor: T.green }]}
+                onPress={() => {
+                  let added = 0;
+                  for (const mv of playerOwnUnstreamedReleased) {
+                    const r = addMovieToStreaming(svc.id, mv.id, svc.tiers.map(t => t.id));
+                    if (!r.error) added++;
+                  }
+                  notify('Bulk Add ✓', `Added ${added} of ${playerOwnUnstreamedReleased.length} titles to all tiers.`);
+                  setShowAddCatalog(false);
+                }}
+                testID="quick-add-all"
+              >
+                <Text style={[s.quickAddChipTxt, { color: T.cardDark }]}>+ ALL ({playerOwnUnstreamedReleased.length})</Text>
+              </TouchableOpacity>
+              {/* By Year groups */}
+              {(() => {
+                const byYear: Record<number, number> = {};
+                for (const mv of playerOwnUnstreamedReleased) byYear[mv.releaseYear] = (byYear[mv.releaseYear] || 0) + 1;
+                const years = Object.keys(byYear).map(y => +y).sort((a, b) => b - a).slice(0, 4);
+                return years.map(y => (
+                  <TouchableOpacity
+                    key={`y-${y}`}
+                    style={s.quickAddChip}
+                    onPress={() => {
+                      let added = 0;
+                      for (const mv of playerOwnUnstreamedReleased.filter(m => m.releaseYear === y)) {
+                        const r = addMovieToStreaming(svc.id, mv.id, svc.tiers.map(t => t.id));
+                        if (!r.error) added++;
+                      }
+                      notify('Year Add ✓', `Added ${added} titles from Y${y}.`);
+                    }}
+                    testID={`quick-add-year-${y}`}
+                  >
+                    <Text style={s.quickAddChipTxt}>Y{y} ({byYear[y]})</Text>
+                  </TouchableOpacity>
+                ));
+              })()}
+              {/* By Franchise groups */}
+              {(() => {
+                const byFr: Record<string, number> = {};
+                for (const mv of playerOwnUnstreamedReleased) {
+                  if (mv.franchiseId) byFr[mv.franchiseId] = (byFr[mv.franchiseId] || 0) + 1;
+                }
+                const top = Object.entries(byFr).filter(([, c]) => c >= 2).sort((a, b) => b[1] - a[1]).slice(0, 3);
+                return top.map(([fid, count]) => {
+                  const fr = state.franchises.find(f => f.id === fid);
+                  if (!fr) return null;
+                  return (
+                    <TouchableOpacity
+                      key={`fr-${fid}`}
+                      style={[s.quickAddChip, { borderColor: T.magenta }]}
+                      onPress={() => {
+                        let added = 0;
+                        for (const mv of playerOwnUnstreamedReleased.filter(m => m.franchiseId === fid)) {
+                          const r = addMovieToStreaming(svc.id, mv.id, svc.tiers.map(t => t.id));
+                          if (!r.error) added++;
+                        }
+                        notify('Franchise Add ✓', `Added ${added} ${fr.name} titles.`);
+                      }}
+                      testID={`quick-add-fr-${fid}`}
+                    >
+                      <Text style={[s.quickAddChipTxt, { color: T.magenta }]}>{fr.name.slice(0, 14)} ({count})</Text>
+                    </TouchableOpacity>
+                  );
+                });
+              })()}
+            </View>
+          </View>
+        )}
         {showAddCatalog && playerOwnUnstreamedReleased.map(m => (
           <View key={m.id} style={s.movieRow}>
             <View style={[s.movieIcon, { backgroundColor: m.iconBg }]}>
@@ -726,4 +800,9 @@ const s = StyleSheet.create({
   tierToggleRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   tierToggle: { paddingVertical: 6, paddingHorizontal: 10, borderRadius: 8, backgroundColor: T.card, borderWidth: 2, borderColor: T.border },
   tierToggleT: { color: T.text, fontWeight: '800', fontSize: 12 },
+  quickAddBar: { backgroundColor: T.cardDark, borderRadius: 10, padding: 8, marginVertical: 6, borderWidth: 1, borderColor: T.green },
+  quickAddLbl: { color: T.green, fontWeight: '900', fontSize: 11, letterSpacing: 1, marginBottom: 6 },
+  quickAddRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  quickAddChip: { paddingVertical: 6, paddingHorizontal: 10, borderRadius: 8, backgroundColor: T.card, borderWidth: 1, borderColor: T.border },
+  quickAddChipTxt: { color: T.text, fontWeight: '800', fontSize: 11 },
 });

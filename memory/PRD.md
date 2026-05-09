@@ -9,6 +9,7 @@
 ## V25 + UI Refinement Pass (Feb 2026)
 Targeted fixes to address user-reported UI gaps from V25 build (PDF feedback):
 
+### Round 1
 1. **Cinema regions readable** (cinemas.tsx) — Region labels were `T.cyan` text on `T.bg` (cyan), invisible. Now rendered as yellow header bars with map-marker icon + signed-count meta. Each region shows `0/3 signed` style status.
 2. **Movie page → Add to Streaming with tier picker** (movie/[id].tsx) — Previously did direct addAll. Now opens a modal with All-Tiers / Top-Only / Custom toggles before adding. Solves "can't select tiers when adding to streaming" + "can't select tier from movie info page".
 3. **Outbound IP listings detail** (external-ip.tsx) — "Closed" listings were showing only status. Now show: closed-deal terms (buyer, fee, royalty, term), last bid recap, total bid count, and an "awaiting bids" hint when open with no activity.
@@ -18,14 +19,18 @@ Targeted fixes to address user-reported UI gaps from V25 build (PDF feedback):
 7. **Award badges on movies** (movies.tsx, studio/[id].tsx) — Movies with `awards > 0` now show a yellow trophy badge in lists. Studio chronology rows include 🏆 indicator + count.
 8. **Award totals on franchises** (franchises.tsx) — Each franchise card sums its films' awards and shows a trophy badge with total wins.
 
+### Round 2 (deferred items)
+9. **External IP attach in Movie Creator** (create-movie.tsx, draft.tsx) — Active `ownedIPLicenses` now appear as a horizontal chip row in Create Movie. Selecting one attaches the IP to the new movie (consuming 1 pack), shows BO/Merch royalties + expiration. The sim already supported `externalIPLicenseId` — UI was missing.
+10. **Crossover multi-select with negotiation breakdown** (create-movie.tsx) — When `Brand=Crossover`, a scrollable list of rival franchises (≥2 films, sorted by popularity) appears with checkbox toggles and per-franchise license fee preview ($M scaled by popularity, owner rating, depth). Multi-select supported; total `crossoverFee` already computed in cost summary.
+11. **Streaming Catalog quick-add** (streaming/[id].tsx) — When "Add From My Released Titles" is open, a Quick Add bar shows: `+ ALL`, top 4 years (`Y2027 (3)`), and top 3 franchises with ≥2 films. One tap adds many titles to all tiers. Fixes "have to select every movie one by one".
+12. **Outbound IP exclusive/sublicensable toggles** (types.ts, sim.ts, external-ip.tsx) — Listing form now has Exclusive (+60% fee) and Sublicensable (−10% fee, faster bids) toggles. Stored on `OutboundIPListing`. `generateOutboundBid` reads these flags to multiply bid fee. Listings show colored term pills (🔒 EXCLUSIVE / share-icon SUBLICENSABLE).
+
 ## Known Deferred Items (out of scope this pass)
-- Crossover multi-select + counter UI (requires sim.ts changes)
-- External IP exclusivity/sublicensable toggle in listing creation (sim.ts)
-- External IP attach in movie creator (create-movie + sim.ts)
-- Own-cinema creation feature
-- Movie pitches in deals (new feature)
-- Track-previous-actors (new feature)
-- Marketing screen overhaul
+- Movie pitches in deals (#8 — new feature, requires sim work)
+- Own-cinema creation (#12 — new feature, complex)
+- Marketing screen overhaul (#14 — full refactor)
+- Track previous actors widget (#15 — UI feature)
+- Expenses breakdown (#17 — needs sim instrumentation to track outflows)
 
 ## App Summary
 Offline film-studio tycoon game built with Expo Router + React Native. Players run a studio, create movies, hire talent, build franchises, manage cinema releases, streaming deals, festivals, awards, and marketing.

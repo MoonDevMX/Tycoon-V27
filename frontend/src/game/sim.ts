@@ -3011,7 +3011,7 @@ export function rejectIPOffer(state: GameState, offerId: string): { state: GameS
 // =====================================================================
 // EXTERNAL IP LICENSING — OUTBOUND (player lists franchise/movie for spin-offs)
 // =====================================================================
-export function createOutboundIPListing(state: GameState, args: { sourceFranchiseId?: string; sourceMovieId?: string; category: import('./types').IPCategory }): { state: GameState; error?: string; listingId?: string } {
+export function createOutboundIPListing(state: GameState, args: { sourceFranchiseId?: string; sourceMovieId?: string; category: import('./types').IPCategory; exclusivity?: boolean; sublicensable?: boolean }): { state: GameState; error?: string; listingId?: string } {
   if (!args.sourceFranchiseId && !args.sourceMovieId) return { state, error: 'Pick a franchise or movie.' };
   if (args.sourceFranchiseId) {
     const fr = state.franchises.find(f => f.id === args.sourceFranchiseId);
@@ -3031,8 +3031,11 @@ export function createOutboundIPListing(state: GameState, args: { sourceFranchis
     category: args.category,
     status: 'open',
     createdWeek: state.week, createdYear: state.year,
+    exclusivity: !!args.exclusivity,
+    sublicensable: !!args.sublicensable,
   };
-  const news = [{ week: state.week, year: state.year, text: `📤 ${state.player.name} lists IP for ${args.category} spin-offs — bids invited.` }, ...state.newsLog].slice(0, 100);
+  const termTag = args.exclusivity ? ' (exclusive)' : (args.sublicensable ? ' (sublicensable)' : '');
+  const news = [{ week: state.week, year: state.year, text: `📤 ${state.player.name} lists IP for ${args.category} spin-offs${termTag} — bids invited.` }, ...state.newsLog].slice(0, 100);
   return { state: { ...state, outboundIPListings: [...(state.outboundIPListings || []), listing], newsLog: news }, listingId: listing.id };
 }
 
@@ -3055,7 +3058,10 @@ export function generateOutboundBid(state: GameState): GameState {
     if (m) popBase = Math.min(95, 30 + Math.min(60, m.boxOffice * 12) + (m.criticScore || 60) * 0.2);
   }
   const years = randInt(2, 6);
-  const feeM = +((popBase / 100) * 30 * (1 + (years - 1) * 0.18) * (licensor.reputation / 80)).toFixed(1);
+  // Exclusivity bumps fee +60%, sublicensable shaves -10% (faster turnover)
+  const exclMult = listing.exclusivity ? 1.6 : 1.0;
+  const subMult = listing.sublicensable ? 0.9 : 1.0;
+  const feeM = +((popBase / 100) * 30 * (1 + (years - 1) * 0.18) * (licensor.reputation / 80) * exclMult * subMult).toFixed(1);
   const royaltyPercent = +(2 + Math.random() * 6).toFixed(1);
   const bid: import('./types').OutboundIPBid = {
     id: uid('bid_'),

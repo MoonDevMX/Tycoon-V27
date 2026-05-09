@@ -102,6 +102,7 @@ export default function CreateMovie() {
       type: draft.type, genre: draft.genre, plotArc: draft.arc, rating: draft.rating, runtime: draft.runtime, brand: draft.brand,
       franchiseId: draft.franchiseId, parentMovieId: draft.parentMovieId,
       crossoverFranchiseIds: draft.crossoverIds.length ? draft.crossoverIds : undefined,
+      externalIPLicenseId: draft.externalIPLicenseId,
       writerId: draft.writerId, directorId: draft.directorId,
       cast: castFilled.map((c, idx) => {
         const slotIdx = draft.cast.findIndex(cc => cc.talentId === c.talentId && cc.role === c.role);
@@ -206,6 +207,104 @@ export default function CreateMovie() {
               </TouchableOpacity>
             ))}
           </View>
+
+          {/* External IP attach (uses an active license you own) */}
+          {(() => {
+            const myActiveIPs = (state.ownedIPLicenses || []).filter(l => l.studioId === state.player.id && l.packsUsed < l.packs && (l.expiresYear * 100 + l.expiresWeek) >= (state.year * 100 + state.week));
+            if (myActiveIPs.length === 0) return null;
+            const selected = draft.externalIPLicenseId ? myActiveIPs.find(l => l.id === draft.externalIPLicenseId) : null;
+            const selectedIP = selected ? state.externalIPs?.find(i => i.id === selected.ipId) : null;
+            return (
+              <>
+                <Text style={s.section}>External IP Attach (boost popularity & BO)</Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, paddingVertical: 4 }}>
+                  <TouchableOpacity
+                    onPress={() => setDraft({ externalIPLicenseId: undefined })}
+                    style={[s.chip, !draft.externalIPLicenseId && { backgroundColor: T.card, borderColor: T.cyan }]}
+                    testID="ip-none"
+                  >
+                    <Text style={[s.chipT, !draft.externalIPLicenseId && { color: T.cyan }]}>No IP</Text>
+                  </TouchableOpacity>
+                  {myActiveIPs.map(lic => {
+                    const ip = state.externalIPs?.find(i => i.id === lic.ipId);
+                    if (!ip) return null;
+                    const active = draft.externalIPLicenseId === lic.id;
+                    const remainingPacks = lic.packs - lic.packsUsed;
+                    return (
+                      <TouchableOpacity
+                        key={lic.id}
+                        onPress={() => setDraft({ externalIPLicenseId: lic.id })}
+                        style={[s.chip, active && { backgroundColor: T.magenta, borderColor: T.magenta }]}
+                        testID={`ip-${lic.id}`}
+                      >
+                        <Text style={[s.chipT, active && { color: T.cardDark }]}>{ip.name} · pop {ip.popularity} · {remainingPacks} pack{remainingPacks !== 1 ? 's' : ''}</Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
+                {selectedIP && selected ? (
+                  <View style={[s.summary, { marginTop: 6, marginBottom: 0, borderColor: T.magenta }]}>
+                    <Text style={[s.sumLabel, { color: T.magenta, fontWeight: '900' }]}>📚 {selectedIP.name} attached</Text>
+                    <Text style={[s.sumLabel, { fontSize: 11, color: T.textDim }]}>BO Royalty {selected.boPercent}% · Merch {selected.merchPercent}% · Expires W{selected.expiresWeek}/Y{selected.expiresYear}</Text>
+                    <Text style={[s.sumLabel, { fontSize: 11, color: T.textDim }]}>Will consume 1 of {selected.packs - selected.packsUsed} remaining packs.</Text>
+                  </View>
+                ) : null}
+              </>
+            );
+          })()}
+
+          {/* Crossover multi-select (only when brand=Crossover and franchise is set) */}
+          {draft.brand === 'Crossover' && draft.franchiseId ? (() => {
+            const otherRivalFranchises = state.franchises.filter(f =>
+              f.id !== draft.franchiseId &&
+              f.studioId !== state.player.id &&
+              f.movieIds.length >= 2
+            ).sort((a, b) => b.popularity - a.popularity).slice(0, 30);
+            if (otherRivalFranchises.length === 0) {
+              return (
+                <>
+                  <Text style={s.section}>Crossover Franchises (none available)</Text>
+                  <Text style={[s.sumLabel, { fontSize: 12, color: T.textDim, paddingHorizontal: 4 }]}>No rival franchises with ≥2 films found. Wait until rivals build deeper IPs.</Text>
+                </>
+              );
+            }
+            return (
+              <>
+                <Text style={s.section}>Crossover Franchises (tap multiple)</Text>
+                <Text style={[s.sumLabel, { fontSize: 11, color: T.textDim, paddingHorizontal: 4, marginBottom: 4 }]}>
+                  {draft.crossoverIds.length} selected · License fee scales with each franchise's popularity & studio rating.
+                </Text>
+                <ScrollView style={{ maxHeight: 220 }} nestedScrollEnabled>
+                  {otherRivalFranchises.map(fr => {
+                    const owner = state.rivals.find(r => r.id === fr.studioId);
+                    const active = draft.crossoverIds.includes(fr.id);
+                    const popMult = 0.5 + (fr.popularity / 100) * 1.8;
+                    const ratingMult = 0.7 + ((owner?.rating || 3) - 1) * 0.18;
+                    const depthMult = 1 + Math.min(0.6, (fr.movieIds.length || 1) * 0.05);
+                    const fee = +(25 * popMult * ratingMult * depthMult).toFixed(1);
+                    return (
+                      <TouchableOpacity
+                        key={fr.id}
+                        onPress={() => {
+                          const next = active ? draft.crossoverIds.filter(x => x !== fr.id) : [...draft.crossoverIds, fr.id];
+                          setDraft({ crossoverIds: next });
+                        }}
+                        style={[s.crossRow, active && { borderColor: T.magenta, backgroundColor: T.magenta + '22' }]}
+                        testID={`crossover-${fr.id}`}
+                      >
+                        <MaterialCommunityIcons name={active ? 'checkbox-marked-circle' : 'circle-outline'} size={20} color={active ? T.magenta : T.textDim} />
+                        <View style={{ flex: 1, paddingHorizontal: 8 }}>
+                          <Text style={s.crossName} numberOfLines={1}>{fr.name}</Text>
+                          <Text style={s.crossSub}>{owner?.name || '?'} · pop {fr.popularity} · {fr.movieIds.length} films</Text>
+                        </View>
+                        <Text style={[s.crossFee, { color: active ? T.magenta : T.yellow }]}>${fee.toFixed(0)}M</Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
+              </>
+            );
+          })() : null}
 
           {/* Release Strategy */}
           <Text style={s.section}>Release Strategy</Text>
@@ -591,4 +690,8 @@ const s = StyleSheet.create({
   calCellTxt: { color: T.text, fontSize: 11, fontWeight: '700' },
   calCellHol: { color: T.yellow, fontSize: 8, marginTop: 1 },
   calClear: { padding: 8, alignItems: 'center' },
+  crossRow: { flexDirection: 'row', alignItems: 'center', backgroundColor: T.cardDark, borderRadius: 8, padding: 10, marginBottom: 6, borderWidth: 2, borderColor: T.border },
+  crossName: { color: T.text, fontWeight: '900', fontSize: 13 },
+  crossSub: { color: T.textDim, fontSize: 11 },
+  crossFee: { fontWeight: '900', fontSize: 13 },
 });

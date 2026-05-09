@@ -378,6 +378,9 @@ export interface OutboundIPListing {
   status: 'open' | 'closed';
   createdWeek: number;
   createdYear: number;
+  // V25.1 — listing terms set by player
+  exclusivity?: boolean;     // exclusive grant — increases fees but only ONE buyer
+  sublicensable?: boolean;   // licensee may sublicense — slightly lowers fees but speeds bids
 }
 
 export interface OutboundIPBid {

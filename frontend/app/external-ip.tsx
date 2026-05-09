@@ -25,6 +25,8 @@ export default function ExternalIPPage() {
   const [listOpen, setListOpen] = useState(false);
   const [listFranchiseId, setListFranchiseId] = useState<string | null>(null);
   const [listCategory, setListCategory] = useState<IPCategory>('video_game');
+  const [listExclusivity, setListExclusivity] = useState(false);
+  const [listSublicensable, setListSublicensable] = useState(false);
   // Outbound bid counter modal
   const [bidCounterId, setBidCounterId] = useState<string | null>(null);
   const [bcFee, setBcFee] = useState('');
@@ -186,6 +188,22 @@ export default function ExternalIPPage() {
                       <Text style={[s.cardSub, { color: statusColor, fontWeight: '900' }]}>{l.status.toUpperCase()}</Text>
                       <Text style={s.cardSub}>Listed W{l.createdWeek}Y{l.createdYear}</Text>
                     </View>
+                    {(l.exclusivity || l.sublicensable) ? (
+                      <View style={{ flexDirection: 'row', gap: 4, marginTop: 4 }}>
+                        {l.exclusivity ? (
+                          <View style={s.termPill}>
+                            <MaterialCommunityIcons name="lock" size={10} color={T.cardDark} />
+                            <Text style={s.termPillTxt}>EXCLUSIVE</Text>
+                          </View>
+                        ) : null}
+                        {l.sublicensable ? (
+                          <View style={[s.termPill, { backgroundColor: T.cyan }]}>
+                            <MaterialCommunityIcons name="share-variant" size={10} color={T.cardDark} />
+                            <Text style={s.termPillTxt}>SUBLICENSABLE</Text>
+                          </View>
+                        ) : null}
+                      </View>
+                    ) : null}
                     {acceptedBid ? (
                       <View style={[s.terms, { backgroundColor: T.cardDark, padding: 8, borderRadius: 6, marginTop: 8 }]}>
                         <Text style={[s.term, { width: '100%', color: T.green, fontSize: 11, marginBottom: 4 }]}>✓ DEAL CLOSED</Text>
@@ -317,10 +335,29 @@ export default function ExternalIPPage() {
                 </TouchableOpacity>
               ))}
             </ScrollView>
+            <Text style={s.fieldLbl}>LICENSE TERMS</Text>
+            <View style={{ flexDirection: 'row', gap: 8, marginTop: 6 }}>
+              <TouchableOpacity
+                style={[s.termToggle, listExclusivity && { backgroundColor: T.yellow, borderColor: T.yellow }]}
+                onPress={() => setListExclusivity(v => !v)}
+                testID="list-exclusivity"
+              >
+                <MaterialCommunityIcons name={listExclusivity ? 'lock' : 'lock-open-variant'} size={14} color={listExclusivity ? T.cardDark : T.text} />
+                <Text style={[s.termToggleTxt, listExclusivity && { color: T.cardDark }]}>Exclusive {listExclusivity ? '(+60% fee)' : ''}</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[s.termToggle, listSublicensable && { backgroundColor: T.cyan, borderColor: T.cyan }]}
+                onPress={() => setListSublicensable(v => !v)}
+                testID="list-sublicensable"
+              >
+                <MaterialCommunityIcons name={listSublicensable ? 'share-variant' : 'share-off'} size={14} color={listSublicensable ? T.cardDark : T.text} />
+                <Text style={[s.termToggleTxt, listSublicensable && { color: T.cardDark }]}>Sublicensable {listSublicensable ? '(−10%, faster bids)' : ''}</Text>
+              </TouchableOpacity>
+            </View>
             <TouchableOpacity style={[s.btn, { backgroundColor: T.green, marginTop: 16 }]} onPress={() => {
               if (!listFranchiseId) { uiAlert('Pick a franchise', 'Select one first.'); return; }
-              const r = createOutboundIPListing({ sourceFranchiseId: listFranchiseId, category: listCategory });
-              if (r.error) uiAlert('Failed', r.error); else { setListOpen(false); setListFranchiseId(null); }
+              const r = createOutboundIPListing({ sourceFranchiseId: listFranchiseId, category: listCategory, exclusivity: listExclusivity, sublicensable: listSublicensable });
+              if (r.error) uiAlert('Failed', r.error); else { setListOpen(false); setListFranchiseId(null); setListExclusivity(false); setListSublicensable(false); }
             }} testID="confirm-listing">
               <Text style={s.btnTxt}>LIST FRANCHISE</Text>
             </TouchableOpacity>
@@ -377,4 +414,8 @@ const s = StyleSheet.create({
   toggle: { flex: 1, paddingVertical: 10, paddingHorizontal: 12, borderRadius: 8, borderWidth: 2, borderColor: T.border, backgroundColor: T.cardDark, alignItems: 'center' },
   toggleOn: { backgroundColor: T.cyan, borderColor: T.cyan },
   toggleTxt: { color: T.text, fontWeight: '800', fontSize: 12 },
+  termToggle: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, paddingVertical: 8, paddingHorizontal: 8, borderRadius: 8, borderWidth: 2, borderColor: T.border, backgroundColor: T.cardDark },
+  termToggleTxt: { color: T.text, fontWeight: '800', fontSize: 11 },
+  termPill: { flexDirection: 'row', alignItems: 'center', gap: 3, backgroundColor: T.yellow, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4 },
+  termPillTxt: { color: T.cardDark, fontWeight: '900', fontSize: 9, letterSpacing: 0.5 },
 });

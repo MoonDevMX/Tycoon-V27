@@ -14,6 +14,7 @@ export interface MovieDraft {
   franchiseId?: string;
   parentMovieId?: string;
   crossoverIds: string[];
+  externalIPLicenseId?: string;
   writerId?: string;
   directorId?: string;
   customTitle: string;
