@@ -1,9 +1,31 @@
-# Moon Cinema Tycoon (BetaTycoon V17)
+# Moon Cinema Tycoon (V25 + UI Refinement Pass)
 
 ## Source
-- GitHub: https://github.com/MoonDevMX/BetaTycoon.git
-- Branch: V17 (continuation of c-17 work)
-- Re-imported into /app on Feb 2026 to finish credit-exhausted session
+- GitHub: https://github.com/MoonDevMX/Tycoon-V20.git
+- Branch: V25
+- Re-imported into /app on Feb 2026 for UI/UX refinement pass
+
+
+## V25 + UI Refinement Pass (Feb 2026)
+Targeted fixes to address user-reported UI gaps from V25 build (PDF feedback):
+
+1. **Cinema regions readable** (cinemas.tsx) — Region labels were `T.cyan` text on `T.bg` (cyan), invisible. Now rendered as yellow header bars with map-marker icon + signed-count meta. Each region shows `0/3 signed` style status.
+2. **Movie page → Add to Streaming with tier picker** (movie/[id].tsx) — Previously did direct addAll. Now opens a modal with All-Tiers / Top-Only / Custom toggles before adding. Solves "can't select tiers when adding to streaming" + "can't select tier from movie info page".
+3. **Outbound IP listings detail** (external-ip.tsx) — "Closed" listings were showing only status. Now show: closed-deal terms (buyer, fee, royalty, term), last bid recap, total bid count, and an "awaiting bids" hint when open with no activity.
+4. **Counter offer free pre-fill** (external-ip.tsx) — Counter modal no longer auto-bumps fee +15% / royalty +1pt. Pre-fills the current bid value so player can freely negotiate up OR down.
+5. **Talent filters collapsible** (talent.tsx) — Default shows only Role + Sort (compact). "More filters" toggle expands Gender / Color / Age / Star / Status. Keeps the filters discoverable while giving the talent list far more breathing room.
+6. **Movies filters collapsible** (movies.tsx) — Same pattern as talent. Defaults to Scope chips only; "Filters & sort" toggle reveals Status / Brand / Genre / Studio / Sort. Prevents UI cramping on small screens.
+7. **Award badges on movies** (movies.tsx, studio/[id].tsx) — Movies with `awards > 0` now show a yellow trophy badge in lists. Studio chronology rows include 🏆 indicator + count.
+8. **Award totals on franchises** (franchises.tsx) — Each franchise card sums its films' awards and shows a trophy badge with total wins.
+
+## Known Deferred Items (out of scope this pass)
+- Crossover multi-select + counter UI (requires sim.ts changes)
+- External IP exclusivity/sublicensable toggle in listing creation (sim.ts)
+- External IP attach in movie creator (create-movie + sim.ts)
+- Own-cinema creation feature
+- Movie pitches in deals (new feature)
+- Track-previous-actors (new feature)
+- Marketing screen overhaul
 
 ## App Summary
 Offline film-studio tycoon game built with Expo Router + React Native. Players run a studio, create movies, hire talent, build franchises, manage cinema releases, streaming deals, festivals, awards, and marketing.

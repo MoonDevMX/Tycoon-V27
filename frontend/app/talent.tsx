@@ -96,6 +96,7 @@ export default function TalentScreen() {
   const [status, setStatus] = useState<StatusBand>('any');
   const [sortKey, setSortKey] = useState<SortKey>(selectMode ? 'fame' : 'skill');
   const [search, setSearch] = useState('');
+  const [filtersExpanded, setFiltersExpanded] = useState(false);
 
   // Hire modal state
   const [hireModal, setHireModal] = useState<Talent | null>(null);
@@ -275,15 +276,31 @@ export default function TalentScreen() {
         </View>
       )}
 
-      <ScrollView style={s.filterStrip} contentContainerStyle={{ paddingVertical: 4 }} showsVerticalScrollIndicator={false}>
+      <ScrollView style={[s.filterStrip, !filtersExpanded && { maxHeight: 88 }]} contentContainerStyle={{ paddingVertical: 4 }} showsVerticalScrollIndicator={false}>
         {!selectMode ? <FilterRow opts={ROLE_OPTS} value={role} onChange={setRole} testIdPrefix="role" /> : null}
-        <FilterRow opts={GENDER_OPTS} value={gender} onChange={setGender} testIdPrefix="gender" />
-        <ColorRow color={color} onChange={setColor} />
-        <FilterRow opts={AGE_OPTS} value={ageBand} onChange={setAgeBand} testIdPrefix="age" />
-        <FilterRow opts={STAR_OPTS} value={starBand} onChange={setStarBand} testIdPrefix="star" />
-        <FilterRow opts={STATUS_OPTS} value={status} onChange={setStatus} testIdPrefix="status" accent={T.green} />
         <FilterRow opts={SORT_OPTS} value={sortKey} onChange={setSortKey} testIdPrefix="sort" accent={T.cyan} />
+        {filtersExpanded ? (
+          <>
+            <FilterRow opts={GENDER_OPTS} value={gender} onChange={setGender} testIdPrefix="gender" />
+            <ColorRow color={color} onChange={setColor} />
+            <FilterRow opts={AGE_OPTS} value={ageBand} onChange={setAgeBand} testIdPrefix="age" />
+            <FilterRow opts={STAR_OPTS} value={starBand} onChange={setStarBand} testIdPrefix="star" />
+            <FilterRow opts={STATUS_OPTS} value={status} onChange={setStatus} testIdPrefix="status" accent={T.green} />
+          </>
+        ) : null}
       </ScrollView>
+      <TouchableOpacity
+        style={s.expandFilters}
+        onPress={() => setFiltersExpanded(v => !v)}
+        testID="toggle-filters"
+      >
+        <MaterialCommunityIcons name={filtersExpanded ? 'chevron-up' : 'tune-vertical'} size={16} color={T.cyan} />
+        <Text style={s.expandFiltersTxt}>
+          {filtersExpanded
+            ? 'Hide advanced filters'
+            : `More filters${(gender !== 'any' || color !== 'any' || ageBand !== 'any' || starBand !== 'any' || status !== 'any') ? ' · ACTIVE' : ''}`}
+        </Text>
+      </TouchableOpacity>
 
       <FlatList
         data={data}
@@ -510,7 +527,9 @@ const s = StyleSheet.create({
   searchWrap: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingTop: 6, gap: 8 },
   search: { flex: 1, backgroundColor: T.cardDark, borderWidth: 2, borderColor: T.border, color: T.text, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 10, fontSize: 14 },
   count: { color: T.textDim, fontWeight: '700', fontSize: 12, minWidth: 56, textAlign: 'right' },
-  filterStrip: { maxHeight: 180 },
+  filterStrip: { maxHeight: 220 },
+  expandFilters: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 6, backgroundColor: T.cardDark, borderTopWidth: 1, borderBottomWidth: 1, borderColor: T.border },
+  expandFiltersTxt: { color: T.cyan, fontWeight: '900', fontSize: 11, letterSpacing: 1 },
   chip: { backgroundColor: T.cardDark, borderWidth: 2, borderColor: T.border, paddingVertical: 6, paddingHorizontal: 12, borderRadius: 16 },
   chipT: { color: T.text, fontWeight: '800', fontSize: 12 },
   row: { flexDirection: 'row', alignItems: 'center', backgroundColor: T.cardDark, padding: 10, borderRadius: 10, marginBottom: 8, borderWidth: 2, borderColor: T.border },

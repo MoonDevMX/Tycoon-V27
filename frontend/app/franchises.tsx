@@ -28,6 +28,7 @@ export default function Franchises() {
           renderItem={({ item }) => {
             const movies = state.movies.filter(m => m.franchiseId === item.id);
             const totalBO = movies.reduce((a, b) => a + b.boxOffice, 0);
+            const totalAwards = movies.reduce((a, b) => a + (b.awards || 0), 0);
             return (
               <TouchableOpacity style={s.row} onPress={() => router.push(`/franchise/${item.id}`)} testID={`franchise-${item.id}`}>
                 <IconTile icon={item.iconKey} color={item.iconBg} size={64} />
@@ -35,6 +36,12 @@ export default function Franchises() {
                   <Text style={s.title}>{item.name}</Text>
                   <Text style={s.sub}>{movies.length} films · pop {item.popularity}</Text>
                   <Text style={[s.sub, { color: T.green }]}>{totalBO.toFixed(2)} B career</Text>
+                  {totalAwards > 0 ? (
+                    <View style={s.awardBadge} testID={`fr-award-${item.id}`}>
+                      <MaterialCommunityIcons name="trophy" size={11} color={T.cardDark} />
+                      <Text style={s.awardBadgeTxt}>{totalAwards} {totalAwards === 1 ? 'AWARD' : 'AWARDS'}</Text>
+                    </View>
+                  ) : null}
                 </View>
                 <MaterialCommunityIcons name="chevron-right" size={28} color={T.textMute} />
               </TouchableOpacity>
@@ -53,4 +60,6 @@ const s = StyleSheet.create({
   sub: { color: T.textDim, fontSize: 12, marginTop: 2 },
   empty: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
   emptyTxt: { color: T.cardDark, fontSize: 15, marginTop: 12, textAlign: 'center', fontWeight: '700' },
+  awardBadge: { flexDirection: 'row', alignItems: 'center', gap: 2, backgroundColor: T.yellow, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 8, marginTop: 4, alignSelf: 'flex-start' },
+  awardBadgeTxt: { color: T.cardDark, fontSize: 10, fontWeight: '900' },
 });

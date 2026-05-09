@@ -176,8 +176,8 @@ export default function StudioDetail() {
                 <MaterialCommunityIcons name={m.iconKey as any} size={20} color="#fff" />
               </View>
               <View style={{ flex: 1, paddingHorizontal: 8 }}>
-                <Text style={s.mTitle} numberOfLines={1}>{m.title}</Text>
-                <Text style={s.mSub}>{mt.name} W{mt.weekInMonth}, Y{m.releaseYear} · {m.brand} · Critic {m.criticScore}</Text>
+                <Text style={s.mTitle} numberOfLines={1}>{m.title}{(m.awards || 0) > 0 ? ' 🏆' : ''}</Text>
+                <Text style={s.mSub}>{mt.name} W{mt.weekInMonth}, Y{m.releaseYear} · {m.brand} · Critic {m.criticScore}{(m.awards || 0) > 0 ? ` · ${m.awards}🏆` : ''}</Text>
               </View>
               <Text style={[s.mSub, { color: T.green }]}>{(m.boxOffice * 1000).toFixed(0)}M</Text>
             </TouchableOpacity>

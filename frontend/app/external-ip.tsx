@@ -152,8 +152,9 @@ export default function ExternalIPPage() {
                       </TouchableOpacity>
                       <TouchableOpacity style={[s.btn, { backgroundColor: T.yellow }]} onPress={() => {
                         setBidCounterId(b.id);
-                        setBcFee(String(+(b.feeM * 1.15).toFixed(1)));
-                        setBcRoy(String(+(b.royaltyPercent + 1).toFixed(1)));
+                        // Pre-fill with current bid so player can freely push higher OR settle lower
+                        setBcFee(String(b.feeM));
+                        setBcRoy(String(b.royaltyPercent));
                         setBcYears(String(b.years));
                       }} testID={`counter-bid-${b.id}`}>
                         <Text style={s.btnTxt}>COUNTER</Text>
@@ -170,10 +171,42 @@ export default function ExternalIPPage() {
             {myListings.length === 0 ? <Text style={s.empty}>No listings yet.</Text> :
               myListings.map(l => {
                 const fr = l.sourceFranchiseId ? state.franchises.find(f => f.id === l.sourceFranchiseId) : null;
+                // Find ALL bids for this listing (any status) so we can show recent activity even when CLOSED
+                const allBids = (state.outboundIPBids || []).filter(b => b.listingId === l.id);
+                const acceptedBid = allBids.find(b => b.status === 'accepted');
+                const lastBid = [...allBids].sort((a, b) => (b.createdYear * 100 + b.createdWeek) - (a.createdYear * 100 + a.createdWeek))[0];
+                const statusColor = l.status === 'open' ? T.cyan : l.status === 'closed' ? T.green : T.textMute;
                 return (
-                  <View key={l.id} style={s.card}>
-                    <Text style={s.cardTitle}>{fr?.name || 'Listing'} — {CAT_LABEL[l.category]}</Text>
-                    <Text style={s.cardSub}>Status: {l.status.toUpperCase()} · Listed W{l.createdWeek}Y{l.createdYear}</Text>
+                  <View key={l.id} style={[s.card, { borderColor: statusColor }]}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 4 }}>
+                      <MaterialCommunityIcons name={CAT_ICON[l.category] as any} size={20} color={statusColor} />
+                      <Text style={[s.cardTitle, { marginLeft: 6 }]}>{fr?.name || 'Listing'} — {CAT_LABEL[l.category]}</Text>
+                    </View>
+                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <Text style={[s.cardSub, { color: statusColor, fontWeight: '900' }]}>{l.status.toUpperCase()}</Text>
+                      <Text style={s.cardSub}>Listed W{l.createdWeek}Y{l.createdYear}</Text>
+                    </View>
+                    {acceptedBid ? (
+                      <View style={[s.terms, { backgroundColor: T.cardDark, padding: 8, borderRadius: 6, marginTop: 8 }]}>
+                        <Text style={[s.term, { width: '100%', color: T.green, fontSize: 11, marginBottom: 4 }]}>✓ DEAL CLOSED</Text>
+                        <Text style={s.term}>Buyer: <Text style={s.termVal}>{state.externalLicensors?.find(li => li.id === acceptedBid.licensorId)?.name || '—'}</Text></Text>
+                        <Text style={s.term}>Upfront: <Text style={s.termVal}>${acceptedBid.feeM.toFixed(1)}M</Text></Text>
+                        <Text style={s.term}>Royalty: <Text style={s.termVal}>{acceptedBid.royaltyPercent}%</Text></Text>
+                        <Text style={s.term}>Term: <Text style={s.termVal}>{acceptedBid.years}y</Text></Text>
+                      </View>
+                    ) : lastBid ? (
+                      <View style={[s.terms, { marginTop: 6 }]}>
+                        <Text style={[s.term, { width: '100%' }]}>Last bid {lastBid.status === 'rejected' ? 'rejected' : 'pending'} from <Text style={s.termVal}>{state.externalLicensors?.find(li => li.id === lastBid.licensorId)?.name || '—'}</Text></Text>
+                        <Text style={s.term}>${lastBid.feeM.toFixed(1)}M · {lastBid.royaltyPercent}% · {lastBid.years}y</Text>
+                      </View>
+                    ) : l.status === 'open' ? (
+                      <Text style={[s.cardFoot, { marginTop: 6 }]}>Awaiting bids — agencies bid every 4–8 weeks based on franchise popularity.</Text>
+                    ) : (
+                      <Text style={[s.cardFoot, { marginTop: 6 }]}>Listing closed without a deal.</Text>
+                    )}
+                    {allBids.length > 0 ? (
+                      <Text style={[s.cardFoot, { marginTop: 4 }]}>{allBids.length} bid{allBids.length > 1 ? 's' : ''} total · {allBids.filter(b => b.status === 'rejected').length} rejected</Text>
+                    ) : null}
                   </View>
                 );
               })}

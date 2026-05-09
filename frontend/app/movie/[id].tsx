@@ -19,6 +19,9 @@ export default function MovieDetail() {
   const [descDraft, setDescDraft] = useState('');
   const [activeFranchiseOfferId, setActiveFranchiseOfferId] = useState<string | null>(null);
   const [activeMovieOfferId, setActiveMovieOfferId] = useState<string | null>(null);
+  // Add-to-streaming tier picker: which service & which tiers
+  const [addStreamSvcId, setAddStreamSvcId] = useState<string | null>(null);
+  const [addStreamTierIds, setAddStreamTierIds] = useState<string[]>([]);
   if (!state) return null;
   const m = state.movies.find(x => x.id === id);
   if (!m) return <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}><Text>Not found</Text></View>;
@@ -161,9 +164,9 @@ export default function MovieDetail() {
                 <TouchableOpacity
                   style={[s.actBtn, { borderColor: T.green }]}
                   onPress={() => {
-                    const r = addMovieToStreaming(primarySvc.id, m.id);
-                    if (r.error) uiAlert('Cannot Add', r.error);
-                    else uiAlert('Added ✓', `${m.title} is now on ${primarySvc.name}.`);
+                    // Open tier picker — default to all tiers
+                    setAddStreamSvcId(primarySvc.id);
+                    setAddStreamTierIds(primarySvc.tiers.map(t => t.id));
                   }}
                   testID="movie-act-add-streaming"
                 >
@@ -440,6 +443,83 @@ export default function MovieDetail() {
           />
         );
       })()}
+      {/* Add-to-streaming tier picker modal */}
+      {addStreamSvcId && (() => {
+        const svc = (state.streamingServices || []).find(sv => sv.id === addStreamSvcId);
+        if (!svc) return null;
+        const allSelected = addStreamTierIds.length === svc.tiers.length;
+        return (
+          <View style={s.streamModalBg}>
+            <View style={s.streamModalCard}>
+              <Text style={s.streamModalTitle}>Add "{m.title}" to {svc.name}</Text>
+              <Text style={s.streamModalSub}>Select which subscription tiers can stream this title. Empty = all tiers.</Text>
+              <Text style={s.streamModalLbl}>QUICK PICKS</Text>
+              <View style={s.streamTierRow}>
+                <TouchableOpacity
+                  style={[s.streamTierChip, allSelected && { backgroundColor: T.cyan, borderColor: T.cyan }]}
+                  onPress={() => setAddStreamTierIds(svc.tiers.map(t => t.id))}
+                  testID="movie-add-stream-all"
+                >
+                  <Text style={[s.streamTierTxt, allSelected && { color: T.cardDark }]}>All Tiers</Text>
+                </TouchableOpacity>
+                {svc.tiers.length >= 2 ? (() => {
+                  const top = [...svc.tiers].sort((a, b) => b.price - a.price)[0];
+                  const onlyTop = addStreamTierIds.length === 1 && addStreamTierIds[0] === top.id;
+                  return (
+                    <TouchableOpacity
+                      style={[s.streamTierChip, onlyTop && { backgroundColor: T.yellow, borderColor: T.yellow }]}
+                      onPress={() => setAddStreamTierIds([top.id])}
+                      testID="movie-add-stream-top"
+                    >
+                      <Text style={[s.streamTierTxt, onlyTop && { color: T.cardDark }]}>{top.name}-only</Text>
+                    </TouchableOpacity>
+                  );
+                })() : null}
+              </View>
+              <Text style={s.streamModalLbl}>CUSTOM (toggle)</Text>
+              <View style={s.streamTierRow}>
+                {svc.tiers.map(t => {
+                  const active = addStreamTierIds.includes(t.id);
+                  return (
+                    <TouchableOpacity
+                      key={t.id}
+                      style={[s.streamTierChip, active && { backgroundColor: T.green, borderColor: T.green }]}
+                      onPress={() => setAddStreamTierIds(prev => prev.includes(t.id) ? prev.filter(x => x !== t.id) : [...prev, t.id])}
+                      testID={`movie-add-stream-tier-${t.id}`}
+                    >
+                      <Text style={[s.streamTierTxt, active && { color: T.cardDark }]}>{t.name} {active ? '✓' : ''}</Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+              <View style={{ flexDirection: 'row', gap: 8, marginTop: 14 }}>
+                <TouchableOpacity
+                  style={[s.streamModalBtn, { backgroundColor: T.card, flex: 1 }]}
+                  onPress={() => { setAddStreamSvcId(null); setAddStreamTierIds([]); }}
+                  testID="movie-add-stream-cancel"
+                >
+                  <Text style={[s.streamModalBtnTxt, { color: T.text }]}>Cancel</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[s.streamModalBtn, { backgroundColor: T.green, flex: 1 }]}
+                  onPress={() => {
+                    if (!addStreamTierIds.length) { uiAlert('Pick at least one tier', 'Select where this movie will be available.'); return; }
+                    const r = addMovieToStreaming(svc.id, m.id, addStreamTierIds);
+                    if (r.error) uiAlert('Cannot Add', r.error);
+                    else {
+                      uiAlert('Added ✓', `${m.title} is now on ${svc.name} (${addStreamTierIds.length === svc.tiers.length ? 'all tiers' : addStreamTierIds.length + ' tier' + (addStreamTierIds.length > 1 ? 's' : '')}).`);
+                      setAddStreamSvcId(null); setAddStreamTierIds([]);
+                    }
+                  }}
+                  testID="movie-add-stream-confirm"
+                >
+                  <Text style={[s.streamModalBtnTxt, { color: T.cardDark }]}>Add to Catalog</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          </View>
+        );
+      })()}
     </SafeAreaView>
   );
 }
@@ -523,4 +603,15 @@ const s = StyleSheet.create({
   actRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingHorizontal: 12, paddingTop: 8 },
   actBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: T.cardDark, paddingVertical: 8, paddingHorizontal: 12, borderRadius: 8, borderWidth: 2 },
   actTxt: { fontWeight: '900', fontSize: 11 },
+  // Add-to-streaming modal
+  streamModalBg: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.8)', alignItems: 'center', justifyContent: 'center', padding: 16 },
+  streamModalCard: { backgroundColor: T.cardDark, padding: 18, borderRadius: 14, width: '100%', maxWidth: 380, borderWidth: 3, borderColor: T.green },
+  streamModalTitle: { color: T.text, fontWeight: '900', fontSize: 18, marginBottom: 6 },
+  streamModalSub: { color: T.textDim, fontSize: 12, marginBottom: 10 },
+  streamModalLbl: { color: T.yellow, fontWeight: '900', fontSize: 11, letterSpacing: 1, marginTop: 10, marginBottom: 6 },
+  streamTierRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  streamTierChip: { paddingVertical: 8, paddingHorizontal: 12, borderRadius: 8, backgroundColor: T.card, borderWidth: 2, borderColor: T.border },
+  streamTierTxt: { color: T.text, fontWeight: '800', fontSize: 12 },
+  streamModalBtn: { padding: 12, borderRadius: 10, borderWidth: 2, borderColor: T.border, alignItems: 'center' },
+  streamModalBtnTxt: { fontWeight: '900', fontSize: 14 },
 });

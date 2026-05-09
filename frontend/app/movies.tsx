@@ -39,6 +39,7 @@ export default function Movies() {
   const [brand, setBrand] = useState<'all' | 'Original' | 'Sequel' | 'Prequel' | 'Spinoff' | 'Crossover'>('all');
   const [studioId, setStudioId] = useState<'all' | string>('all');
   const [sortKey, setSortKey] = useState<'bo' | 'year' | 'critic' | 'title'>('year');
+  const [filtersExpanded, setFiltersExpanded] = useState(false);
 
   const studios = useMemo(() => state ? [state.player, ...state.rivals] : [], [state]);
   const studioById = useMemo(() => Object.fromEntries(studios.map(st => [st.id, st])), [studios]);
@@ -97,16 +98,32 @@ export default function Movies() {
         />
       </View>
 
-      <ScrollView style={{ maxHeight: 240 }} showsVerticalScrollIndicator={false}>
+      <ScrollView style={[{ maxHeight: 240 }, !filtersExpanded && { maxHeight: 50 }]} showsVerticalScrollIndicator={false}>
         <ChipRow opts={[{ key: 'mine', label: 'My Studio' }, { key: 'all', label: 'All Studios' }]} value={scope} onChange={setScope} testIdPrefix="scope" accent={T.cyan} />
-        <ChipRow opts={STATUS_OPTS} value={status} onChange={setStatus} testIdPrefix="status" />
-        <ChipRow opts={BRAND_OPTS} value={brand} onChange={setBrand} testIdPrefix="brand" />
-        <ChipRow opts={[{ key: 'all', label: 'Any Genre' }, ...GENRES.map(g => ({ key: g, label: g }))]} value={genre} onChange={setGenre} testIdPrefix="genre" />
-        {scope === 'all' && (
-          <ChipRow opts={[{ key: 'all', label: 'Any Studio' }, ...studios.map(st => ({ key: st.id, label: st.name }))]} value={studioId} onChange={setStudioId} testIdPrefix="studio" />
-        )}
-        <ChipRow opts={SORT_OPTS} value={sortKey} onChange={setSortKey} testIdPrefix="sort" accent={T.yellow} />
+        {filtersExpanded ? (
+          <>
+            <ChipRow opts={STATUS_OPTS} value={status} onChange={setStatus} testIdPrefix="status" />
+            <ChipRow opts={BRAND_OPTS} value={brand} onChange={setBrand} testIdPrefix="brand" />
+            <ChipRow opts={[{ key: 'all', label: 'Any Genre' }, ...GENRES.map(g => ({ key: g, label: g }))]} value={genre} onChange={setGenre} testIdPrefix="genre" />
+            {scope === 'all' && (
+              <ChipRow opts={[{ key: 'all', label: 'Any Studio' }, ...studios.map(st => ({ key: st.id, label: st.name }))]} value={studioId} onChange={setStudioId} testIdPrefix="studio" />
+            )}
+            <ChipRow opts={SORT_OPTS} value={sortKey} onChange={setSortKey} testIdPrefix="sort" accent={T.yellow} />
+          </>
+        ) : null}
       </ScrollView>
+      <TouchableOpacity
+        style={s.expandFilters}
+        onPress={() => setFiltersExpanded(v => !v)}
+        testID="movies-toggle-filters"
+      >
+        <MaterialCommunityIcons name={filtersExpanded ? 'chevron-up' : 'tune-vertical'} size={16} color={T.cyan} />
+        <Text style={s.expandFiltersTxt}>
+          {filtersExpanded
+            ? 'Hide filters'
+            : `Filters & sort${(status !== 'all' || brand !== 'all' || genre !== 'all' || studioId !== 'all') ? ' · ACTIVE' : ''}`}
+        </Text>
+      </TouchableOpacity>
 
       <View style={s.metaRow}>
         <Text style={s.metaTxt}>{data.length} {data.length === 1 ? 'movie' : 'movies'}</Text>
@@ -150,6 +167,12 @@ export default function Movies() {
                       Y{item.releaseYear} W{item.releaseWeek} · {item.criticScore}/100 · {(item.boxOffice * 1000).toFixed(0)}M
                     </Text>
                   )}
+                  {(item.awards || 0) > 0 ? (
+                    <View style={s.awardBadge} testID={`award-badge-${item.id}`}>
+                      <MaterialCommunityIcons name="trophy" size={11} color={T.cardDark} />
+                      <Text style={s.awardBadgeTxt}>{item.awards} {item.awards === 1 ? 'AWARD' : 'AWARDS'}</Text>
+                    </View>
+                  ) : null}
                 </View>
                 <MaterialCommunityIcons name="chevron-right" size={28} color={T.textMute} />
               </TouchableOpacity>
@@ -199,4 +222,8 @@ const s = StyleSheet.create({
   emptyTxt: { color: T.cardDark, fontSize: 16, marginTop: 12, fontWeight: '700', textAlign: 'center' },
   cta: { marginTop: 16, backgroundColor: T.green, paddingVertical: 12, paddingHorizontal: 28, borderRadius: 10, borderWidth: 2, borderColor: T.border },
   ctaTxt: { color: T.cardDark, fontWeight: '900', fontSize: 16 },
+  expandFilters: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 6, backgroundColor: T.cardDark, borderTopWidth: 1, borderBottomWidth: 1, borderColor: T.border },
+  expandFiltersTxt: { color: T.cyan, fontWeight: '900', fontSize: 11, letterSpacing: 1 },
+  awardBadge: { flexDirection: 'row', alignItems: 'center', gap: 2, backgroundColor: T.yellow, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 8, marginTop: 4, alignSelf: 'flex-start' },
+  awardBadgeTxt: { color: T.cardDark, fontSize: 10, fontWeight: '900' },
 });

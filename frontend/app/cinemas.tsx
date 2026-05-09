@@ -110,9 +110,14 @@ export default function CinemasScreen() {
         <SectionHeader title="Available Chains" />
         {CINEMA_REGIONS.map(region => {
           const chains = CINEMA_CHAINS.filter(c => c.region === region);
+          const activeInRegion = chains.filter(c => playerDeals.find(d => d.chainId === c.id)).length;
           return (
-            <View key={region} style={{ marginTop: 6 }}>
-              <Text style={s.regionLbl}>{region}</Text>
+            <View key={region} style={{ marginTop: 10 }}>
+              <View style={s.regionBar}>
+                <MaterialCommunityIcons name="map-marker-radius" size={16} color={T.cardDark} />
+                <Text style={s.regionLbl}>{region.toUpperCase()}</Text>
+                <Text style={s.regionMeta}>{activeInRegion}/{chains.length} signed</Text>
+              </View>
               {chains.map(chain => {
                 const existing = playerDeals.find(d => d.chainId === chain.id);
                 return (
@@ -213,7 +218,9 @@ const s = StyleSheet.create({
   chainRow: { flexDirection: 'row', alignItems: 'center', backgroundColor: T.cardDark, padding: 10, borderRadius: 8, marginBottom: 6, borderWidth: 2, borderColor: T.border },
   chainName: { color: T.text, fontWeight: '800', fontSize: 14 },
   chainSub: { color: T.textDim, fontSize: 11, marginTop: 2 },
-  regionLbl: { color: T.cyan, fontWeight: '900', fontSize: 12, letterSpacing: 1, marginBottom: 4 },
+  regionBar: { flexDirection: 'row', alignItems: 'center', backgroundColor: T.yellow, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 6, marginBottom: 6, borderWidth: 2, borderColor: T.border, gap: 6 },
+  regionLbl: { color: T.cardDark, fontWeight: '900', fontSize: 13, letterSpacing: 1.5, flex: 1 },
+  regionMeta: { color: T.cardDark, fontWeight: '800', fontSize: 11, opacity: 0.85 },
   modalBg: { flex: 1, backgroundColor: 'rgba(0,0,0,0.7)', justifyContent: 'flex-end' },
   modalCard: { backgroundColor: '#4d5058', padding: 18, borderTopLeftRadius: 18, borderTopRightRadius: 18, borderWidth: 3, borderColor: T.border },
   modalTitle: { color: T.text, fontSize: 22, fontWeight: '900' },
