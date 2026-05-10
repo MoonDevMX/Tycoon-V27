@@ -1,41 +1,65 @@
-# Cinema Tycoon — Round 4 Refinement (Hybrid + Bulk Tier Hierarchy)
+# Cinema Tycoon — Round 5 (Owned Cinemas + UI Tone-Down)
 
-## Round 4 Fixes (the 6 items from PDF)
+## Round 5 Changes
 
-### 1. Bulk Licensing modal (rivals.tsx)
-- Wrapped both modals (`bulkRivalId` future-releases + `pickRivalId` catalog pack) in `SafeAreaView` + `ScrollView` with `keyboardShouldPersistTaps="handled"` — services are no longer hidden by status bar / overflow.
-- Added **Tier Hierarchy** picker section in both modals: All Tiers preset · ladder presets ("Premium+", "Ultimate+", etc., auto-derived from price ladder) · individual tier toggles.
-- Selected `tierIds` now plumb through `proposeBulkCatalogLicense` → `BulkCatalogOffer.tierIds` → applied to every film added under that deal (existing + future releases queued via bulk window).
+### A. UI Color Pass (theme.ts)
+- Page bg: `#3FB6D9` → `#3590AE` (muted teal — less retina burn).
+- Pure white text `#FFFFFF` → soft white `#E8EEF2` everywhere via `T.text`.
+- Neon accents desaturated by ~25–30%:
+  - cyan `#3CCFE7` → `#2EAFC4`
+  - green `#A6E22E` → `#86B72E`
+  - pink `#E84A8C` → `#C24178`
+  - magenta `#D952C9` → `#A847A0`
+  - yellow `#F4D03F` → `#D4B638`
+  - red, orange similarly toned.
+- All Spanish strings I introduced in Round 4 reverted to English (marketing/index.tsx, create-movie.tsx, rivals.tsx).
 
-### 2. Marketing Plans on My Studio (dashboard.tsx + app/marketing/index.tsx)
-- New **"Marketing Plans"** button in dashboard with sublabel showing in-production count.
-- New `/marketing` index page lists every in-production owned movie with a budget-progress bar and **PLAN / EDIT** CTA → routes to the per-movie marketing editor.
-- Footer shows last 6 released films (read-only chronicle).
+### B. OWNED CINEMAS — Phase 1
+**Build & operate cinemas in regions, program movies, set ticket+concession prices, sign rival film deals, weekly revenue.**
 
-### 3. Crossover from External Franchise (create-movie.tsx)
-- The "Pick YOUR Base Franchise" picker is now visually dominant: 3px magenta border, lighter magenta tint, hand-pointing icon, "👇 PICK YOUR BASE FRANCHISE" title, full-bleed chip cards with star icon and franchise stats (popularity + film count).
+#### Types (types.ts)
+- `OwnedCinema { id, studioId, name, region, tier, screens, seatsPerScreen, ticketPrice, popcornPrice, drinkPrice, reputation, scheduledMovieIds, licensedMovieIds, weeklyRevenueM, weeklyAttendance, totalRevenueM, upkeepCostPerWeekM, activeRivalDeals[] }`
+- `CinemaTier = 'Boutique' | 'Multiplex' | 'IMAX'`
+- `GameState.ownedCinemas?: OwnedCinema[]`
 
-### 4. Individual License Tier Hierarchy (movie/[id].tsx)
-- Replaced the lone "Top-only" preset with the full **All Tiers / Tier+** ladder presets in the Add-to-streaming modal.
+#### Data (data.ts)
+- `CINEMA_TIER_CONFIGS` — fixed prefab tiers:
+  - **Boutique**: $5M build, 3×80 seats, $0.04M/wk upkeep, default $14 ticket
+  - **Multiplex**: $28M build, 12×160 seats, $0.28M/wk upkeep, default $12 ticket
+  - **IMAX**: $95M build, 6×280 seats, $0.65M/wk upkeep, default $22 ticket
+- `CINEMA_REGION_DEMAND` — per-region multiplier and price-sensitivity (Asia +20% demand, LatAm/Africa more price-sensitive).
 
-### 5. Streaming Hub Licensed Tier Edit (streaming/[id].tsx)
-- The licensed-row "Edit Tiers" button is now a dedicated magenta button (with `layers-edit` icon) sitting next to the cyan "+3y" renew button — no longer hidden inline as small grey text.
+#### Sim (sim.ts)
+- `buildOwnedCinema({ name, region, tier })` — deducts cost, adds cinema, news log entry.
+- `setCinemaPrices(id, { ticketPrice, popcornPrice, drinkPrice })` — pricing controls.
+- `programOwnedCinemaMovies(id, scheduledIds[])` — schedule own/licensed films onto screens.
+- `signRivalMovieDeal({ cinemaId, movieId, weeks })` — pay flat per-week fee to license a rival's released film for screening.
+- `simulateOwnedCinemasWeek(state)` runs every `tickWeek`:
+  - Iterates each owned cinema → for each scheduled film: compute attendance from (popularity × recency × price-sensitivity × region-demand × reputation), revenue = attendance × (ticket + 0.5×popcorn + 0.4×drink), subtract upkeep + per-week rival deal fees → add net to player.cash.
+  - Reputation drift: high attendance bumps rep; idle/empty drops rep.
+  - Rival deals expire when term passes; news log entry.
 
-### 6. Hybrid Release: Same Customization + BO Penalty + Sub Boost (create-movie.tsx + sim.ts)
-- Create-Movie: Hybrid now opens the SAME panel as streaming-exclusive — service picker, tier-hierarchy presets + custom toggles, **plus** a theatrical-window selector (8 / 12 / 16 / 24 weeks).
-- Sim:
-  - **Box-office penalty**: Hybrid opening weekend BO is multiplied by 0.78 (~22% penalty — audience splits, less FOMO).
-  - **Fatigue boost**: +22 fatigue points stamped on hybrid films at release (industry burnout signal).
-  - **Sub boost on streaming arrival**: bumped from +1.5%/+~2.25% to **+3.5% base, scaling up to +6%** of subscriber base for blockbusters; news log updated to reflect "launch buzz & cross-promotion".
+#### UI Screens
+- `/my-cinemas` — list all owned cinemas with summary stats (count, last-week revenue, lifetime). Empty-state CTA. FAB "BUILD NEW CINEMA".
+- `/my-cinemas/build` — choose tier card (Boutique/Multiplex/IMAX with descriptions, costs, seats, upkeep) + region chip + name input. Shows cash check.
+- `/my-cinemas/[id]` — 3-tab detail:
+  - **PROGRAM**: tap films to add/remove from schedule (own films + licensed rivals).
+  - **PRICING**: edit ticket/popcorn/drink with current rates shown; tip about region price-sensitivity.
+  - **RIVAL DEALS**: list active deals + browse rival films to license, modal with week selector + per-week fee quote.
 
-## Plumbing changes (under-the-hood)
-- `BulkCatalogOffer.tierIds?: string[]` and `BulkLicenseDeal.tierIds?: string[]` (types.ts).
-- `proposeBulkCatalogLicense` accepts and persists `tierIds`.
-- All 3 acceptance branches (`catalog`, `future_releases`, `franchise_bulk`) now seed `service.movieTierAccess` and stamp `licensedMovies[i].tierIds` for added films.
-- `tickWeek` queued-bulk delivery loop applies the deal-wide tierIds to each auto-added film as its window closes.
+#### State (state.tsx)
+- New context functions: `buildOwnedCinema`, `setCinemaPrices`, `programOwnedCinemaMovies`, `signRivalMovieDeal`.
 
-## Status
-- TypeScript: 0 errors (`tsc --noEmit`)
-- Web bundle: compiles
-- Expo native bundle: compiles (Metro running)
-- All changes are surgical — no refactors, no behavior changes outside the 6 reported items.
+#### Dashboard
+- New "My Cinemas" GreyButton → `/my-cinemas` with sublabel showing count + last-week revenue.
+
+## Phase 2 (deferred, per user agreement)
+- Ad / event campaigns per cinema (premieres, midnight shows, special showings).
+- Discounts & combos (popcorn + drink bundles).
+- Merch shop with SKUs (T-shirts, posters, collectibles).
+- Regional demand curves (more granular: city level, holiday spikes).
+- Special events (festival nights, anniversary screenings).
+
+## Validation
+- `tsc --noEmit` → 0 errors.
+- Metro bundler compiles web + native.

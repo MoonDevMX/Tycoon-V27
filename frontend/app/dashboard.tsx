@@ -115,6 +115,17 @@ export default function Dashboard() {
             testID="talent-btn"
           />
           <GreyButton
+            label="My Cinemas"
+            sublabel={(() => {
+              const myCins = (state.ownedCinemas || []).filter(c => c.studioId === state.player.id);
+              return myCins.length === 0 ? 'Build & operate your own theaters' : `${myCins.length} cinemas · ${myCins.reduce((a, c) => a + c.weeklyRevenueM, 0).toFixed(2)}M last wk`;
+            })()}
+            onPress={() => router.push('/my-cinemas' as any)}
+            icon="theater"
+            iconColor={T.cyan}
+            testID="my-cinemas-btn"
+          />
+          <GreyButton
             label="Marketing Plans"
             sublabel={(() => {
               const inProd = movies.filter(m => m.status === 'production' && m.studioId === player.id).length;

@@ -374,7 +374,7 @@ export default function CreateMovie() {
               <Text style={s.streamingHint}>
                 {draft.releaseStrategy === 'streaming'
                   ? 'Pick which streaming service & tiers carry this exclusive release.'
-                  : 'Hybrid: cines primero. Después de la ventana, entra al servicio elegido en estos tiers. ⚠ Box-office penalty ~22% (audiencia se divide), pero +3.5–6% subscriptores y reputación de servicio.'}
+                  : 'Hybrid: theatrical first. After the window, the title hits your service in these tiers. ⚠ Box-office penalty ~22% (audience splits), but +3.5–6% subscribers and service reputation boost.'}
               </Text>
               {playerServices.length === 0 ? (
                 <View style={s.warningBox}>

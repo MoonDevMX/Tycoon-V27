@@ -825,6 +825,65 @@ export const CINEMA_CHAINS: { id: string; name: string; region: 'North America' 
   { id: 'cc_east_rift',        name: 'East Rift Cinema',  region: 'Africa',        theaters:  400, reputation: 44 },
 ];
 
+// ---- Round 5: OWNED CINEMAS ----
+// Tier-based prefab cinemas with fixed cost/capacity/upkeep.
+export const CINEMA_TIER_CONFIGS: Record<'Boutique' | 'Multiplex' | 'IMAX', {
+  buildCostM: number;
+  screens: number;
+  seatsPerScreen: number;
+  upkeepCostPerWeekM: number;
+  baseReputation: number;
+  defaultTicketPrice: number;
+  defaultPopcornPrice: number;
+  defaultDrinkPrice: number;
+  description: string;
+}> = {
+  Boutique: {
+    buildCostM: 5,
+    screens: 3,
+    seatsPerScreen: 80,
+    upkeepCostPerWeekM: 0.04,
+    baseReputation: 65,
+    defaultTicketPrice: 14,
+    defaultPopcornPrice: 8,
+    defaultDrinkPrice: 5,
+    description: 'Cozy art-house — small but premium. Higher per-seat margin, lower volume.',
+  },
+  Multiplex: {
+    buildCostM: 28,
+    screens: 12,
+    seatsPerScreen: 160,
+    upkeepCostPerWeekM: 0.28,
+    baseReputation: 55,
+    defaultTicketPrice: 12,
+    defaultPopcornPrice: 9,
+    defaultDrinkPrice: 6,
+    description: 'Mainstream big-box — high screen count, mass-market pricing.',
+  },
+  IMAX: {
+    buildCostM: 95,
+    screens: 6,
+    seatsPerScreen: 280,
+    upkeepCostPerWeekM: 0.65,
+    baseReputation: 78,
+    defaultTicketPrice: 22,
+    defaultPopcornPrice: 12,
+    defaultDrinkPrice: 8,
+    description: 'Premium large-format — huge seats, premium pricing, blockbuster magnet.',
+  },
+};
+
+// Region demand multipliers for owned-cinema attendance modeling.
+export const CINEMA_REGION_DEMAND: Record<'North America' | 'Europe' | 'Latin America' | 'Asia' | 'Oceania' | 'Africa', { multiplier: number; pricesensitivity: number }> = {
+  'North America':  { multiplier: 1.10, pricesensitivity: 0.85 },
+  'Europe':         { multiplier: 0.95, pricesensitivity: 1.00 },
+  'Latin America':  { multiplier: 0.85, pricesensitivity: 1.30 },
+  'Asia':           { multiplier: 1.20, pricesensitivity: 1.10 },
+  'Oceania':        { multiplier: 0.70, pricesensitivity: 0.95 },
+  'Africa':         { multiplier: 0.75, pricesensitivity: 1.40 },
+};
+
+
 // Compute negotiation range for a cinema deal based on chain reputation and studio rating.
 // Returns favourable (studio) and unfavourable (cinema) ends of opening-week BO share.
 export function cinemaDealRange(chainReputation: number, studioRating: number): { minOpen: number; maxOpen: number; minLate: number; maxLate: number; minYears: number; maxYears: number } {

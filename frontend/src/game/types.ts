@@ -279,6 +279,36 @@ export interface GameState {
   festivals?: Festival[];
   // Cinema distribution deals per region (player-only tracked; AI implicit) (NEW)
   cinemaDeals?: CinemaDeal[];
+  // OWNED Cinemas — buildings the studio owns and operates directly (Round 5)
+  ownedCinemas?: OwnedCinema[];
+}
+
+// Round 5: Owned cinema mechanic.
+export type CinemaTier = 'Boutique' | 'Multiplex' | 'IMAX';
+export interface OwnedCinema {
+  id: string;
+  studioId: string;
+  name: string;
+  region: CinemaRegion;
+  tier: CinemaTier;
+  screens: number;
+  seatsPerScreen: number;
+  builtWeek: number;
+  builtYear: number;
+  ticketPrice: number;             // USD per ticket (typical 8–25)
+  popcornPrice: number;            // USD per concession bundle
+  drinkPrice: number;
+  reputation: number;              // 0–100
+  // Programming
+  scheduledMovieIds: string[];     // own movies the player programmed (theatrical or owned licensed)
+  licensedMovieIds: string[];      // rival movies the player paid to screen
+  // Stats
+  weeklyRevenueM: number;          // last week revenue ($M)
+  weeklyAttendance: number;        // last week attendance (raw count)
+  totalRevenueM: number;           // lifetime
+  upkeepCostPerWeekM: number;      // tier-derived
+  // Active rival film deals (cinema licensing per-film)
+  activeRivalDeals?: { movieId: string; flatFeePerWeekM: number; signedWeek: number; signedYear: number; expiresWeek: number; expiresYear: number }[];
 }
 
 // Shared negotiation primitive: every trade offer has a round counter so we can

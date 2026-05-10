@@ -27,8 +27,8 @@ export default function MarketingIndex() {
           <View style={s.intro}>
             <MaterialCommunityIcons name="bullhorn" size={28} color={T.yellow} />
             <View style={{ flex: 1, paddingLeft: 10 }}>
-              <Text style={s.introTitle}>Tu plan de marketing por título</Text>
-              <Text style={s.introSub}>Asigna canales (TV, internet, billboards, etc.) por cada peli en producción. Eficiencia visible en tiempo real.</Text>
+              <Text style={s.introTitle}>Marketing plan per title</Text>
+              <Text style={s.introSub}>Allocate channels (TV, internet, billboards, etc.) for each in-production movie. Real-time efficiency feedback.</Text>
             </View>
           </View>
         }
@@ -67,16 +67,16 @@ export default function MarketingIndex() {
         ListEmptyComponent={
           <View style={s.empty}>
             <MaterialCommunityIcons name="filmstrip-off" size={42} color={T.textMute} />
-            <Text style={s.emptyT}>Sin pelis en producción.</Text>
-            <Text style={s.emptyS}>Cuando crees una peli, aparecerá aquí su plan de marketing editable.</Text>
+            <Text style={s.emptyT}>No movies in production.</Text>
+            <Text style={s.emptyS}>Once you create a movie, its marketing plan will appear here for editing.</Text>
             <TouchableOpacity style={s.newBtn} onPress={() => router.push({ pathname: '/create-movie', params: { reset: '1' } })}>
-              <Text style={s.newBtnT}>+ Crear nueva peli</Text>
+              <Text style={s.newBtnT}>+ Create new movie</Text>
             </TouchableOpacity>
           </View>
         }
         ListFooterComponent={released.length > 0 ? (
           <View style={s.histBlock}>
-            <Text style={s.histHdr}>Released recientes (solo lectura)</Text>
+            <Text style={s.histHdr}>Recently released (read-only)</Text>
             {released.map(m => {
               const eff = m.marketingAllocation ? Object.keys(m.marketingAllocation).length : 0;
               return (

@@ -307,7 +307,7 @@ export default function Rivals() {
                     })}
                   </ScrollView>
                 )}
-                <Text style={[s.modalSub, { fontSize: 10, marginTop: 4 }]}>💡 Define la jerarquía de tiers ahora — todos los films del paquete heredan tu hierarchy. Edítala individualmente desde el catálogo.</Text>
+                <Text style={[s.modalSub, { fontSize: 10, marginTop: 4 }]}>💡 Set tier hierarchy now — every film in the pack inherits it. Edit individually from your catalog after signing.</Text>
 
                 {pickSvc ? (
                   <>

@@ -1,5 +1,5 @@
-import { GameState, Movie, Studio, Talent, Franchise, AudienceSegment, ColorTrait, DealType, Role, StreamingService, ReleaseStrategy, Genre, LicenseOffer, Festival, FestivalLot, CinemaDeal, CinemaRegion, FranchiseOffer, FranchiseOfferKind, BulkCatalogOffer } from './types';
-import { GENRE_ICON, RIVAL_NAMES, STUDIO_LOGOS, arcGenreFit, computeChemistryBonus, contractTerms, dealTerms, generateReviews, genFranchiseName, genPlot, genTalent, genTitleSubtitle, holidayFor, pick, randInt, uid, GENRES, WEEKS_PER_YEAR, COLORS, relKey, nudgeRelInPlace, defaultTiers, genServiceName, recomputeStreamingSubs, effectiveSkillFor, aiBudgetForRating, licenseDesirability, licenseOfferDialog, FESTIVAL_TEMPLATES, CINEMA_CHAINS, cinemaDealRange, cinemaStudioShareForWeek, seedExternalLicensors, quoteIPLicenseFee, ipBoostsForMovie } from './data';
+import { GameState, Movie, Studio, Talent, Franchise, AudienceSegment, ColorTrait, DealType, Role, StreamingService, ReleaseStrategy, Genre, LicenseOffer, Festival, FestivalLot, CinemaDeal, CinemaRegion, FranchiseOffer, FranchiseOfferKind, BulkCatalogOffer, OwnedCinema, CinemaTier } from './types';
+import { GENRE_ICON, RIVAL_NAMES, STUDIO_LOGOS, arcGenreFit, computeChemistryBonus, contractTerms, dealTerms, generateReviews, genFranchiseName, genPlot, genTalent, genTitleSubtitle, holidayFor, pick, randInt, uid, GENRES, WEEKS_PER_YEAR, COLORS, relKey, nudgeRelInPlace, defaultTiers, genServiceName, recomputeStreamingSubs, effectiveSkillFor, aiBudgetForRating, licenseDesirability, licenseOfferDialog, FESTIVAL_TEMPLATES, CINEMA_CHAINS, cinemaDealRange, cinemaStudioShareForWeek, seedExternalLicensors, quoteIPLicenseFee, ipBoostsForMovie, CINEMA_TIER_CONFIGS, CINEMA_REGION_DEMAND } from './data';
 import { computeMarketingEfficiency } from './marketing';
 
 export const POST_PRODUCTION_COOLDOWN_WEEKS = 3;
@@ -2716,6 +2716,8 @@ export function tickWeek(state: GameState): GameState {
   s = spawnFestivalIfDue(s);
   s = aiFestivalTick(s);
   s = resolveFestivalLots(s);
+  // OWNED Cinemas weekly revenue tick (Round 5)
+  s = simulateOwnedCinemasWeek(s);
   // External IP licensing: roll a weekly chance to spawn an inbound offer or outbound bid.
   // Cap pending offers to avoid backlog.
   const pendingOffers = (s.externalIPOffers || []).filter(o => o.status === 'pending').length;
@@ -2724,6 +2726,189 @@ export function tickWeek(state: GameState): GameState {
   if (pendingBids < 4 && Math.random() < 0.22) s = generateOutboundBid(s);
   s = processOutboundRoyalties(s);
   return s;
+}
+
+// =====================================================================
+// OWNED CINEMAS — Round 5 (build, program, weekly revenue, deals)
+// =====================================================================
+
+export function buildOwnedCinema(state: GameState, args: { name: string; region: CinemaRegion; tier: CinemaTier }): { state: GameState; cinema?: OwnedCinema; error?: string } {
+  const cfg = CINEMA_TIER_CONFIGS[args.tier];
+  if (!cfg) return { state, error: 'Unknown tier.' };
+  if (state.player.cash < cfg.buildCostM / 1000) {
+    return { state, error: `Need $${cfg.buildCostM}M to build a ${args.tier}. You have $${(state.player.cash * 1000).toFixed(0)}M.` };
+  }
+  if (!args.name.trim()) return { state, error: 'Name required.' };
+  const cinema: OwnedCinema = {
+    id: uid('cin_'),
+    studioId: state.player.id,
+    name: args.name.trim().slice(0, 36),
+    region: args.region,
+    tier: args.tier,
+    screens: cfg.screens,
+    seatsPerScreen: cfg.seatsPerScreen,
+    builtWeek: state.week,
+    builtYear: state.year,
+    ticketPrice: cfg.defaultTicketPrice,
+    popcornPrice: cfg.defaultPopcornPrice,
+    drinkPrice: cfg.defaultDrinkPrice,
+    reputation: cfg.baseReputation,
+    scheduledMovieIds: [],
+    licensedMovieIds: [],
+    weeklyRevenueM: 0,
+    weeklyAttendance: 0,
+    totalRevenueM: 0,
+    upkeepCostPerWeekM: cfg.upkeepCostPerWeekM,
+    activeRivalDeals: [],
+  };
+  const ownedCinemas = [...(state.ownedCinemas || []), cinema];
+  const player = { ...state.player, cash: +(state.player.cash - cfg.buildCostM / 1000).toFixed(3) };
+  const newsLog = [...state.newsLog, { week: state.week, year: state.year, text: `🎬 New ${args.tier} cinema "${cinema.name}" opens in ${args.region}. Build cost $${cfg.buildCostM}M.` }];
+  return { state: { ...state, ownedCinemas, player, newsLog }, cinema };
+}
+
+export function setCinemaPrices(state: GameState, cinemaId: string, prices: { ticketPrice?: number; popcornPrice?: number; drinkPrice?: number }): { state: GameState; error?: string } {
+  const list = state.ownedCinemas || [];
+  const idx = list.findIndex(c => c.id === cinemaId && c.studioId === state.player.id);
+  if (idx < 0) return { state, error: 'Cinema not found.' };
+  const cur = list[idx];
+  const updated: OwnedCinema = {
+    ...cur,
+    ticketPrice: prices.ticketPrice !== undefined ? Math.max(1, +prices.ticketPrice.toFixed(2)) : cur.ticketPrice,
+    popcornPrice: prices.popcornPrice !== undefined ? Math.max(0, +prices.popcornPrice.toFixed(2)) : cur.popcornPrice,
+    drinkPrice: prices.drinkPrice !== undefined ? Math.max(0, +prices.drinkPrice.toFixed(2)) : cur.drinkPrice,
+  };
+  const next = [...list]; next[idx] = updated;
+  return { state: { ...state, ownedCinemas: next } };
+}
+
+export function programOwnedCinemaMovies(state: GameState, cinemaId: string, scheduledMovieIds: string[]): { state: GameState; error?: string } {
+  const list = state.ownedCinemas || [];
+  const idx = list.findIndex(c => c.id === cinemaId && c.studioId === state.player.id);
+  if (idx < 0) return { state, error: 'Cinema not found.' };
+  const cur = list[idx];
+  // Limit to screens count.
+  const ids = scheduledMovieIds.slice(0, cur.screens);
+  // Validate all are owned by player OR previously licensed for screening
+  const valid = ids.every(mid => {
+    const m = state.movies.find(mm => mm.id === mid);
+    if (!m) return false;
+    return m.studioId === state.player.id || (cur.activeRivalDeals || []).some(d => d.movieId === mid);
+  });
+  if (!valid) return { state, error: 'Some titles are not owned or licensed.' };
+  const next = [...list]; next[idx] = { ...cur, scheduledMovieIds: ids };
+  return { state: { ...state, ownedCinemas: next } };
+}
+
+export function signRivalMovieDeal(state: GameState, args: { cinemaId: string; movieId: string; weeks: number }): { state: GameState; feeM?: number; error?: string } {
+  const list = state.ownedCinemas || [];
+  const idx = list.findIndex(c => c.id === args.cinemaId && c.studioId === state.player.id);
+  if (idx < 0) return { state, error: 'Cinema not found.' };
+  const cur = list[idx];
+  const m = state.movies.find(mm => mm.id === args.movieId);
+  if (!m) return { state, error: 'Movie not found.' };
+  if (m.studioId === state.player.id) return { state, error: 'You already own this title — no deal needed.' };
+  if (m.status !== 'released') return { state, error: 'Only released films can be licensed for screening.' };
+  // Flat fee per week — scaled by movie's box office and rating.
+  const baseFee = 0.05 + Math.min(0.6, (m.boxOffice || 0) * 0.08); // $0.05M–$0.65M/wk
+  const flatFeePerWeekM = +(baseFee * (1 + (cur.reputation - 60) * 0.005)).toFixed(3);
+  const total = flatFeePerWeekM * args.weeks;
+  if (state.player.cash < total / 1000) return { state, error: `Need $${total.toFixed(2)}M upfront. You have $${(state.player.cash * 1000).toFixed(0)}M.` };
+  const expWeek = (state.week + args.weeks - 1) % WEEKS_PER_YEAR + 1;
+  const expYear = state.year + Math.floor((state.week + args.weeks - 1) / WEEKS_PER_YEAR);
+  const deal = { movieId: args.movieId, flatFeePerWeekM, signedWeek: state.week, signedYear: state.year, expiresWeek: expWeek, expiresYear: expYear };
+  const updatedCinema: OwnedCinema = {
+    ...cur,
+    activeRivalDeals: [...(cur.activeRivalDeals || []), deal],
+    licensedMovieIds: Array.from(new Set([...(cur.licensedMovieIds || []), args.movieId])),
+  };
+  const next = [...list]; next[idx] = updatedCinema;
+  const player = { ...state.player, cash: +(state.player.cash - total / 1000).toFixed(3) };
+  const newsLog = [...state.newsLog, { week: state.week, year: state.year, text: `🎟 ${cur.name} signs to screen "${m.title}" for ${args.weeks}w (${flatFeePerWeekM.toFixed(2)}M/wk).` }];
+  return { state: { ...state, ownedCinemas: next, player, newsLog }, feeM: total };
+}
+
+function simulateOwnedCinemasWeek(state: GameState): GameState {
+  const owned = state.ownedCinemas || [];
+  if (owned.length === 0) return state;
+  let cashB = state.player.cash;
+  const news: { week: number; year: number; text: string }[] = [];
+  const updated: OwnedCinema[] = owned.map(c => {
+    if (c.studioId !== state.player.id) return c;
+    // Expire rival deals.
+    const activeDeals = (c.activeRivalDeals || []).filter(d => (d.expiresYear * 100 + d.expiresWeek) >= (state.year * 100 + state.week));
+    const expired = (c.activeRivalDeals || []).filter(d => (d.expiresYear * 100 + d.expiresWeek) < (state.year * 100 + state.week));
+    expired.forEach(d => {
+      const m = state.movies.find(mm => mm.id === d.movieId);
+      news.push({ week: state.week, year: state.year, text: `📅 ${c.name}: deal to screen "${m?.title || 'film'}" expired.` });
+    });
+    const licensedMovieIds = c.licensedMovieIds.filter(id => activeDeals.some(d => d.movieId === id));
+    const scheduledMovieIds = c.scheduledMovieIds.filter(id => {
+      const m = state.movies.find(mm => mm.id === id);
+      if (!m) return false;
+      return m.studioId === state.player.id || activeDeals.some(d => d.movieId === id);
+    });
+
+    // Compute weekly box-office for this cinema given currently programmed films.
+    const cfg = CINEMA_TIER_CONFIGS[c.tier];
+    const regionDemand = CINEMA_REGION_DEMAND[c.region];
+    const seatsPerWeek = c.screens * c.seatsPerScreen * 7 * 3.5; // ~3.5 shows/day
+    let attendance = 0;
+    let revenueM = 0;
+    let dealCostM = 0;
+
+    if (scheduledMovieIds.length === 0) {
+      // Idle screens still cost upkeep and lose reputation slowly.
+      revenueM = 0;
+    } else {
+      for (const mid of scheduledMovieIds) {
+        const m = state.movies.find(mm => mm.id === mid);
+        if (!m) continue;
+        const isOwn = m.studioId === state.player.id;
+        const screensForMovie = Math.max(1, Math.floor(c.screens / scheduledMovieIds.length));
+        const seatsForMovie = screensForMovie * c.seatsPerScreen * 7 * 3.5;
+        // Demand modeling: critic + box-office momentum + region multiplier + reputation
+        const popularity = ((m.criticScore || 50) / 100) * 0.6 + Math.min(1, (m.boxOffice || 0) / 0.8) * 0.4;
+        // Decay for older releases (week-since-release).
+        const wkSinceRelease = (state.year * WEEKS_PER_YEAR + state.week) - ((m.releaseYear || state.year) * WEEKS_PER_YEAR + (m.releaseWeek || state.week));
+        const recencyMult = wkSinceRelease <= 0 ? 1 : Math.max(0.15, 1 - wkSinceRelease * 0.04);
+        // Price sensitivity: higher ticket price → fewer attendees (regional sensitivity factor)
+        const benchmark = cfg.defaultTicketPrice;
+        const priceRatio = c.ticketPrice / benchmark;
+        const priceMult = Math.max(0.25, 1 - (priceRatio - 1) * regionDemand.pricesensitivity);
+        const repMult = 0.6 + (c.reputation / 100) * 0.6; // 0.6 .. 1.2
+        const fillRate = Math.min(0.95, popularity * recencyMult * priceMult * regionDemand.multiplier * repMult * 0.55);
+        const movieAttendance = Math.round(seatsForMovie * fillRate);
+        attendance += movieAttendance;
+        // Per-attendee revenue: ticket + concessions (popcorn ~50% take, drink ~40% take)
+        const perPersonRev = c.ticketPrice + c.popcornPrice * 0.5 + c.drinkPrice * 0.4;
+        revenueM += (movieAttendance * perPersonRev) / 1_000_000;
+      }
+    }
+    // Pay rival deal weekly fees
+    activeDeals.forEach(d => { dealCostM += d.flatFeePerWeekM; });
+    const upkeep = c.upkeepCostPerWeekM;
+    const netM = revenueM - upkeep - dealCostM;
+    cashB += netM / 1000;
+    // Reputation drift: high price + low attendance → drop; full house → bump.
+    let newRep = c.reputation;
+    if (attendance === 0 && scheduledMovieIds.length === 0) newRep = Math.max(20, newRep - 0.5);
+    else if (attendance > seatsPerWeek * 0.6) newRep = Math.min(95, newRep + 0.4);
+    else if (attendance < seatsPerWeek * 0.15) newRep = Math.max(20, newRep - 0.3);
+
+    return {
+      ...c,
+      activeRivalDeals: activeDeals,
+      licensedMovieIds,
+      scheduledMovieIds,
+      weeklyRevenueM: +revenueM.toFixed(3),
+      weeklyAttendance: attendance,
+      totalRevenueM: +(c.totalRevenueM + revenueM).toFixed(3),
+      reputation: +newRep.toFixed(1),
+    };
+  });
+  const player = { ...state.player, cash: +cashB.toFixed(3) };
+  return { ...state, ownedCinemas: updated, player, newsLog: [...state.newsLog, ...news] };
 }
 
 // =====================================================================
