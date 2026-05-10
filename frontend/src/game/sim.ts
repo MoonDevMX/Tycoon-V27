@@ -2905,6 +2905,8 @@ export function tickWeek(state: GameState): GameState {
   const pendingBids = (s.outboundIPBids || []).filter(b => b.status === 'pending').length;
   if (pendingBids < 4 && Math.random() < 0.22) s = generateOutboundBid(s);
   s = processOutboundRoyalties(s);
+  // V30 — Tick player-owned cinemas (opex, revenue, scheduled run advancement)
+  s = tickOwnedCinemas(s);
   // V30 — Cinema Manager: every 4 weeks, scan for new deals to propose
   if (s.week % 4 === 0 && (s.cinemaProposals || []).length < 6) {
     s = generateCinemaProposals(s).state;
@@ -3599,4 +3601,195 @@ export function bulkLicenseMoviesToService(state: GameState, serviceId: string, 
     }
   }
   return { state: s, licensed, totalFee, failed };
+}
+
+// =====================================================================
+// V30 — PLAYER-OWNED CINEMAS (build, license movies in, schedule releases)
+// =====================================================================
+
+import type { OwnedCinema, OwnedCinemaSize } from './types';
+
+export const OWNED_CINEMA_SPECS: Record<OwnedCinemaSize, { screens: number; buildCost: number; weeklyOpex: number; label: string }> = {
+  small:  { screens: 2,  buildCost: 20,  weeklyOpex: 0.5, label: 'Small (2 screens)' },
+  medium: { screens: 6,  buildCost: 50,  weeklyOpex: 1.2, label: 'Medium (6 screens)' },
+  large:  { screens: 12, buildCost: 100, weeklyOpex: 2.5, label: 'Large (12 screens)' },
+  mega:   { screens: 20, buildCost: 180, weeklyOpex: 4.5, label: 'Mega (20 screens)' },
+};
+
+const REGION_NAME_PREFIXES: Record<string, string[]> = {
+  'North America': ['Empire', 'Liberty', 'Atlas', 'Hollywood', 'Pacific', 'Sunset', 'Apex', 'Skyline'],
+  'Europe':        ['Royale', 'Continental', 'Vienna', 'Paris', 'Barcelona', 'Albion', 'Nordic', 'Aurora'],
+  'Latin America': ['Tropico', 'Andes', 'Estrella', 'Caribe', 'Solana', 'Verde', 'Aurora', 'Costera'],
+  'Asia':          ['Sakura', 'Dragon', 'Lotus', 'Pacifica', 'Tokio', 'Singa', 'Kala', 'Orion'],
+  'Oceania':       ['Coral', 'Outback', 'Reef', 'Pacifica', 'Southern', 'Aurora', 'Tasman', 'Pearl'],
+  'Africa':        ['Savanna', 'Sahara', 'Kalahari', 'Atlas', 'Nile', 'Baobab', 'Sahel', 'Cape'],
+};
+const SIZE_SUFFIX: Record<OwnedCinemaSize, string> = {
+  small: 'Cinema', medium: 'Multiplex', large: 'Megaplex', mega: 'Imperial',
+};
+
+function genOwnedCinemaName(region: string, size: OwnedCinemaSize, existing: Set<string>): string {
+  const prefixes = REGION_NAME_PREFIXES[region] || REGION_NAME_PREFIXES['North America'];
+  for (let attempt = 0; attempt < 50; attempt++) {
+    const px = prefixes[Math.floor(Math.random() * prefixes.length)];
+    const num = randInt(1, 99);
+    const candidate = `${px} ${SIZE_SUFFIX[size]} ${num}`;
+    if (!existing.has(candidate)) return candidate;
+  }
+  return `${SIZE_SUFFIX[size]} ${uid('').slice(0, 4)}`;
+}
+
+// Build N cinemas across regions/sizes in one transaction.
+export function buildOwnedCinemas(
+  state: GameState,
+  plan: { region: import('./types').CinemaRegion; size: OwnedCinemaSize; count: number }[],
+): { state: GameState; built: number; totalCostM: number; error?: string } {
+  const valid = plan.filter(p => p.count > 0);
+  if (!valid.length) return { state, built: 0, totalCostM: 0, error: 'Pick at least one cinema to build.' };
+  let totalCostM = 0;
+  for (const p of valid) {
+    const spec = OWNED_CINEMA_SPECS[p.size];
+    if (!spec) return { state, built: 0, totalCostM: 0, error: `Unknown size: ${p.size}` };
+    totalCostM += spec.buildCost * p.count;
+  }
+  if (state.player.cash * 1000 < totalCostM) return { state, built: 0, totalCostM, error: `Need $${totalCostM.toFixed(0)}M to build (have $${(state.player.cash * 1000).toFixed(0)}M).` };
+
+  const existingNames = new Set((state.ownedCinemas || []).map(c => c.name));
+  const newCinemas: OwnedCinema[] = [];
+  for (const p of valid) {
+    const spec = OWNED_CINEMA_SPECS[p.size];
+    for (let i = 0; i < p.count; i++) {
+      const name = genOwnedCinemaName(p.region, p.size, existingNames);
+      existingNames.add(name);
+      newCinemas.push({
+        id: uid('oc_'), name, region: p.region, size: p.size,
+        screens: spec.screens, buildCost: spec.buildCost, weeklyOpex: spec.weeklyOpex,
+        builtWeek: state.week, builtYear: state.year,
+        scheduledReleases: [],
+      });
+    }
+  }
+
+  const ownedCinemas = [...(state.ownedCinemas || []), ...newCinemas];
+  const updatedPlayer = { ...state.player, cash: +(state.player.cash - totalCostM / 1000).toFixed(3) };
+  const newsLog = [
+    { week: state.week, year: state.year, text: `🏗 ${state.player.name} builds ${newCinemas.length} cinema${newCinemas.length > 1 ? 's' : ''} (-$${totalCostM.toFixed(0)}M).` },
+    ...state.newsLog,
+  ].slice(0, 100);
+  return { state: { ...state, ownedCinemas, player: updatedPlayer, newsLog }, built: newCinemas.length, totalCostM };
+}
+
+// Schedule MULTIPLE player movies into a SET of owned cinemas at a future week (release-window guarded).
+export function scheduleMoviesInOwnedCinemas(
+  state: GameState,
+  movieIds: string[],
+  cinemaIds: string[],
+  fromWeek: number,
+  fromYear: number,
+  weeksToShow: number = 6,
+): { state: GameState; scheduled: number; failed: string[] } {
+  let s = state;
+  let scheduled = 0;
+  const failed: string[] = [];
+  const targetTotal = fromYear * WEEKS_PER_YEAR + fromWeek;
+  for (const mid of movieIds) {
+    const movie = s.movies.find(m => m.id === mid);
+    if (!movie) { failed.push(`${mid}: not found`); continue; }
+    if (movie.studioId !== s.player.id) { failed.push(`${movie.title}: not your movie`); continue; }
+    const earliestTotal = (() => {
+      if (movie.status === 'released') return movie.releaseYear * WEEKS_PER_YEAR + movie.releaseWeek;
+      const t = movie.targetReleaseWeek && movie.targetReleaseYear
+        ? movie.targetReleaseYear * WEEKS_PER_YEAR + movie.targetReleaseWeek
+        : (s.year * WEEKS_PER_YEAR + s.week + Math.max(1, movie.weeksToRelease));
+      return t;
+    })();
+    if (targetTotal < earliestTotal) {
+      failed.push(`${movie.title}: too early (window opens W${earliestTotal % WEEKS_PER_YEAR || WEEKS_PER_YEAR} Y${Math.ceil(earliestTotal / WEEKS_PER_YEAR)})`);
+      continue;
+    }
+    const ownedCinemas = (s.ownedCinemas || []).map(c => {
+      if (!cinemaIds.includes(c.id)) return c;
+      const run = { id: uid('ocr_'), movieId: movie.id, fromWeek, fromYear, weeksToShow };
+      return { ...c, scheduledReleases: [...(c.scheduledReleases || []).filter(r => r.movieId !== movie.id), run] };
+    });
+    s = { ...s, ownedCinemas };
+    scheduled++;
+  }
+  if (scheduled > 0) {
+    s = {
+      ...s,
+      newsLog: [{ week: s.week, year: s.year, text: `📅 Scheduled ${scheduled} title${scheduled > 1 ? 's' : ''} across ${cinemaIds.length} owned cinema${cinemaIds.length > 1 ? 's' : ''}.` }, ...s.newsLog].slice(0, 100),
+    };
+  }
+  return { state: s, scheduled, failed };
+}
+
+export function unscheduleOwnedCinemaRun(state: GameState, cinemaId: string, runId: string): { state: GameState } {
+  const ownedCinemas = (state.ownedCinemas || []).map(c => c.id === cinemaId
+    ? { ...c, scheduledReleases: (c.scheduledReleases || []).filter(r => r.id !== runId) }
+    : c);
+  return { state: { ...state, ownedCinemas } };
+}
+
+export function demolishOwnedCinema(state: GameState, cinemaId: string): { state: GameState; refundM: number } {
+  const c = (state.ownedCinemas || []).find(cc => cc.id === cinemaId);
+  if (!c) return { state, refundM: 0 };
+  const refundM = +(c.buildCost * 0.3).toFixed(1);
+  const ownedCinemas = (state.ownedCinemas || []).filter(cc => cc.id !== cinemaId);
+  const player = { ...state.player, cash: +(state.player.cash + refundM / 1000).toFixed(3) };
+  const newsLog = [{ week: state.week, year: state.year, text: `💥 ${c.name} demolished — +$${refundM.toFixed(1)}M salvage.` }, ...state.newsLog].slice(0, 100);
+  return { state: { ...state, ownedCinemas, player, newsLog }, refundM };
+}
+
+// Process owned cinemas weekly: deduct opex, advance current runs, auto-start scheduled runs, earn 100% cinema-side.
+export function tickOwnedCinemas(state: GameState): GameState {
+  const ownedCinemas = state.ownedCinemas || [];
+  if (!ownedCinemas.length) return state;
+
+  let player = { ...state.player };
+  let totalOpex = 0;
+  let totalRevenue = 0;
+  const news: { week: number; year: number; text: string }[] = [];
+
+  const updated: OwnedCinema[] = ownedCinemas.map(c => {
+    let next: OwnedCinema = { ...c };
+    totalOpex += c.weeklyOpex;
+    const dueRun = (next.scheduledReleases || []).find(r => {
+      const start = r.fromYear * WEEKS_PER_YEAR + r.fromWeek;
+      const now = state.year * WEEKS_PER_YEAR + state.week;
+      return start <= now && start + r.weeksToShow > now;
+    });
+    if (!next.currentMovieId && dueRun) {
+      const movie = state.movies.find(m => m.id === dueRun.movieId);
+      if (movie && movie.status === 'released') {
+        next = { ...next, currentMovieId: dueRun.movieId, currentRunWeeks: 1 };
+      }
+    }
+    if (next.currentMovieId) {
+      const movie = state.movies.find(m => m.id === next.currentMovieId);
+      if (movie) {
+        const lastWk = movie.weeklyBO[movie.weeklyBO.length - 1] || 0;
+        const slice = lastWk * (c.screens / 200);
+        const cinemaSideMult = 0.40;
+        const earnedB = +(slice * cinemaSideMult).toFixed(4);
+        totalRevenue += earnedB;
+      }
+      next = { ...next, currentRunWeeks: (next.currentRunWeeks || 0) + 1 };
+      const myRun = (next.scheduledReleases || []).find(r => r.movieId === next.currentMovieId);
+      const cap = myRun ? myRun.weeksToShow : 6;
+      if ((next.currentRunWeeks || 0) >= cap) {
+        next = {
+          ...next,
+          currentMovieId: undefined,
+          currentRunWeeks: undefined,
+          scheduledReleases: (next.scheduledReleases || []).filter(r => r.id !== myRun?.id),
+        };
+      }
+    }
+    return next;
+  });
+
+  player = { ...player, cash: +(player.cash - totalOpex / 1000 + totalRevenue).toFixed(3) };
+  if (totalRevenue * 1000 > 0.1) news.push({ week: state.week, year: state.year, text: `🎟 Owned cinemas: +$${(totalRevenue * 1000).toFixed(1)}M revenue, -$${totalOpex.toFixed(1)}M opex.` });
+  return { ...state, ownedCinemas: updated, player, newsLog: [...news, ...state.newsLog].slice(0, 100) };
 }

@@ -1,20 +1,31 @@
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Modal, TextInput, Switch } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Modal, TextInput } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import { useState, useMemo } from 'react';
+import { useState } from 'react';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useGame } from '../src/game/state';
 import { T } from '../src/ui/theme';
 import { TopBar, NeonStat, SectionHeader } from '../src/ui/components';
 import { uiAlert } from '../src/ui/ui-alert';
-import { CINEMA_CHAINS, CINEMA_REGIONS, cinemaDealRange, monthOf, MONTH_NAMES, WEEKS_PER_YEAR } from '../src/game/data';
+import { CINEMA_CHAINS, CINEMA_REGIONS, cinemaDealRange, WEEKS_PER_YEAR } from '../src/game/data';
+import { OWNED_CINEMA_SPECS } from '../src/game/sim';
+import type { CinemaRegion, OwnedCinemaSize } from '../src/game/types';
 
-type Tab = 'deals' | 'manager' | 'bulk' | 'calendar';
+type Tab = 'deals' | 'manager' | 'mine' | 'calendar';
+const SIZES: OwnedCinemaSize[] = ['small', 'medium', 'large', 'mega'];
 
 export default function CinemasScreen() {
   const router = useRouter();
-  const { state, signCinemaDeal, generateCinemaProposals, approveCinemaProposal, rejectCinemaProposal, bulkSignCinemaDeals, scheduleMovieInCinemas, unscheduleMovieFromCinemas } = useGame();
+  const {
+    state, signCinemaDeal,
+    generateCinemaProposals, approveCinemaProposal, rejectCinemaProposal,
+    bulkSignCinemaDeals,
+    scheduleMovieInCinemas, unscheduleMovieFromCinemas,
+    buildOwnedCinemas, scheduleMoviesInOwnedCinemas, unscheduleOwnedCinemaRun, demolishOwnedCinema,
+  } = useGame();
   const [tab, setTab] = useState<Tab>('deals');
+
+  // Chain-deal negotiation modal state
   const [chainId, setChainId] = useState<string | null>(null);
   const [years, setYears] = useState(7);
   const [openShare, setOpenShare] = useState('');
@@ -23,11 +34,23 @@ export default function CinemasScreen() {
   const [chainCounter, setChainCounter] = useState<{ openShare: number; lateShare: number; years: number; reason: string } | null>(null);
   const [round, setRound] = useState(1);
 
-  // Bulk-build state
+  // Bulk chain-deal selector (moved into Deals tab as a sub-mode)
+  const [bulkMode, setBulkMode] = useState(false);
   const [bulkSelected, setBulkSelected] = useState<Set<string>>(new Set());
   const [bulkYears, setBulkYears] = useState(7);
 
-  // Calendar/scheduling state
+  // Build owned cinemas form: per-region, per-size counts as text inputs
+  const [buildPlan, setBuildPlan] = useState<Record<string, string>>({}); // key: `${region}|${size}` → "3"
+
+  // Schedule movies in owned cinemas
+  const [schedOwnedOpen, setSchedOwnedOpen] = useState(false);
+  const [schedMovieIds, setSchedMovieIds] = useState<Set<string>>(new Set());
+  const [schedCinemaIds, setSchedCinemaIds] = useState<Set<string>>(new Set());
+  const [schedWeek, setSchedWeek] = useState<string>('1');
+  const [schedYear, setSchedYear] = useState<string>('');
+  const [schedWeeksToShow, setSchedWeeksToShow] = useState<string>('6');
+
+  // Schedule movie in CHAIN (existing flow — calendar tab)
   const [scheduleMovieId, setScheduleMovieId] = useState<string | null>(null);
   const [scheduleChains, setScheduleChains] = useState<Set<string>>(new Set());
   const [scheduleWeek, setScheduleWeek] = useState<number>(1);
@@ -37,6 +60,7 @@ export default function CinemasScreen() {
   const playerDeals = (state.cinemaDeals || []).filter(d => d.studioId === state.player.id);
   const proposals = state.cinemaProposals || [];
   const calendar = state.cinemaCalendar || [];
+  const owned = state.ownedCinemas || [];
   const playerMovies = state.movies.filter(m => m.studioId === state.player.id);
 
   const openModal = (id: string) => {
@@ -47,9 +71,7 @@ export default function CinemasScreen() {
     setYears(7);
     setOpenShare(((range.minOpen + range.maxOpen) / 2).toFixed(2));
     setLateShare(((range.minLate + range.maxLate) / 2).toFixed(2));
-    setStatusMsg(null);
-    setChainCounter(null);
-    setRound(1);
+    setStatusMsg(null); setChainCounter(null); setRound(1);
   };
 
   const submitDeal = () => {
@@ -59,14 +81,13 @@ export default function CinemasScreen() {
     const r = signCinemaDeal(chainId, years, o, l);
     if (r.error) { setStatusMsg({ kind: 'err', text: `❌ ${r.error}` }); uiAlert('Negotiation Failed', r.error); return; }
     if (r.counter) {
-      setChainCounter(r.counter);
-      setRound(round + 1);
-      setStatusMsg({ kind: 'counter', text: `🤝 Round ${round}: ${CINEMA_CHAINS.find(c => c.id === chainId)?.name} counters — opening ${(r.counter.openShare * 100).toFixed(0)}% / late ${(r.counter.lateShare * 100).toFixed(0)}% / ${r.counter.years}y (${r.counter.reason}).` });
+      setChainCounter(r.counter); setRound(round + 1);
+      setStatusMsg({ kind: 'counter', text: `🤝 Round ${round}: counter — opening ${(r.counter.openShare * 100).toFixed(0)}% / late ${(r.counter.lateShare * 100).toFixed(0)}% / ${r.counter.years}y (${r.counter.reason}).` });
       return;
     }
     const chainName = CINEMA_CHAINS.find(c => c.id === chainId)?.name || 'this chain';
     setStatusMsg({ kind: 'ok', text: `✅ Deal signed with ${chainName} for ${years} years.` });
-    uiAlert('Cinema Deal Signed ✓', `Welcome to the ${chainName} circuit. ${years}-year term locked in.`);
+    uiAlert('Cinema Deal Signed ✓', `${chainName} circuit. ${years}-year term locked in.`);
     setTimeout(() => { setChainId(null); setStatusMsg(null); setChainCounter(null); setRound(1); }, 900);
   };
 
@@ -74,59 +95,83 @@ export default function CinemasScreen() {
     if (!chainId || !chainCounter) return;
     const r = signCinemaDeal(chainId, chainCounter.years, chainCounter.openShare, chainCounter.lateShare);
     if (r.error) { setStatusMsg({ kind: 'err', text: `❌ ${r.error}` }); return; }
-    if (r.counter) {
-      setChainCounter(r.counter);
-      setStatusMsg({ kind: 'counter', text: `Round ${round + 1}: counter ${(r.counter.openShare * 100).toFixed(0)}% / ${(r.counter.lateShare * 100).toFixed(0)}% / ${r.counter.years}y` });
-      setRound(round + 1); return;
-    }
+    if (r.counter) { setChainCounter(r.counter); setStatusMsg({ kind: 'counter', text: `Round ${round + 1}: ${(r.counter.openShare * 100).toFixed(0)}% / ${(r.counter.lateShare * 100).toFixed(0)}% / ${r.counter.years}y` }); setRound(round + 1); return; }
     const chainName = CINEMA_CHAINS.find(c => c.id === chainId)?.name || 'this chain';
-    setStatusMsg({ kind: 'ok', text: `✅ Counter accepted — ${chainName} signed for ${chainCounter.years} years.` });
-    uiAlert('Cinema Deal Signed ✓', `${chainName} circuit. ${chainCounter.years}-year term.`);
+    setStatusMsg({ kind: 'ok', text: `✅ Counter accepted — ${chainName} signed.` });
     setTimeout(() => { setChainId(null); setStatusMsg(null); setChainCounter(null); setRound(1); }, 900);
   };
 
-  // Bulk-build handlers
-  const toggleBulk = (cid: string) => {
-    setBulkSelected(prev => {
-      const next = new Set(prev);
-      if (next.has(cid)) next.delete(cid); else next.add(cid);
-      return next;
-    });
+  const toggleBulkChain = (cid: string) => {
+    setBulkSelected(prev => { const next = new Set(prev); if (next.has(cid)) next.delete(cid); else next.add(cid); return next; });
   };
 
-  const submitBulk = () => {
-    if (bulkSelected.size === 0) { uiAlert('Pick chains', 'Select at least one cinema chain.'); return; }
+  const submitBulkChainDeals = () => {
+    if (bulkSelected.size === 0) { uiAlert('Pick chains', 'Select at least one cinema chain to deal with.'); return; }
     const ids = Array.from(bulkSelected);
     const r = bulkSignCinemaDeals(ids, bulkYears);
-    if (r.signed > 0) uiAlert('Bulk Build ✓', `${r.signed} deal${r.signed > 1 ? 's' : ''} signed${r.failed.length ? `\n${r.failed.length} failed:\n• ${r.failed.join('\n• ')}` : ''}.`);
-    else uiAlert('Bulk Build', `0 signed.\nFailed:\n• ${r.failed.join('\n• ')}`);
-    setBulkSelected(new Set());
+    uiAlert(r.signed > 0 ? 'Bulk Deals ✓' : 'Bulk Deals', `${r.signed} signed${r.failed.length ? `\n${r.failed.length} failed:\n• ${r.failed.join('\n• ')}` : ''}`);
+    setBulkSelected(new Set()); setBulkMode(false);
   };
 
-  // Manager handlers
-  const refreshProposals = () => {
-    const r = generateCinemaProposals();
-    if (r.created > 0) uiAlert('Cinema Manager', `${r.created} new deal proposal${r.created > 1 ? 's' : ''} generated.`);
-    else uiAlert('Cinema Manager', 'No new deals to propose right now — all chains have active deals or pending proposals.');
+  // Build owned cinemas
+  const buildPlanList = (): { region: CinemaRegion; size: OwnedCinemaSize; count: number }[] => {
+    const out: { region: CinemaRegion; size: OwnedCinemaSize; count: number }[] = [];
+    for (const region of CINEMA_REGIONS) {
+      for (const size of SIZES) {
+        const v = parseInt(buildPlan[`${region}|${size}`] || '0') || 0;
+        if (v > 0) out.push({ region: region as CinemaRegion, size, count: v });
+      }
+    }
+    return out;
+  };
+  const buildTotalCost = buildPlanList().reduce((a, p) => a + OWNED_CINEMA_SPECS[p.size].buildCost * p.count, 0);
+  const buildTotalCount = buildPlanList().reduce((a, p) => a + p.count, 0);
+
+  const submitBuild = () => {
+    const plan = buildPlanList();
+    if (plan.length === 0) { uiAlert('Empty', 'Enter how many cinemas you want to build.'); return; }
+    const r = buildOwnedCinemas(plan);
+    if (r.error) { uiAlert('Cannot Build', r.error); return; }
+    uiAlert('Built ✓', `${r.built} cinema${r.built > 1 ? 's' : ''} built (-$${r.totalCostM.toFixed(0)}M).`);
+    setBuildPlan({});
   };
 
-  // Schedule handlers
-  const openSchedule = (mid: string) => {
+  // Schedule owned cinemas modal
+  const openSchedOwned = () => {
+    setSchedMovieIds(new Set());
+    setSchedCinemaIds(new Set());
+    setSchedWeek(String(state.week));
+    setSchedYear(String(state.year));
+    setSchedWeeksToShow('6');
+    setSchedOwnedOpen(true);
+  };
+
+  const submitSchedOwned = () => {
+    if (schedMovieIds.size === 0) { uiAlert('Pick movies', 'Select at least one movie to schedule.'); return; }
+    if (schedCinemaIds.size === 0) { uiAlert('Pick cinemas', 'Select at least one owned cinema.'); return; }
+    const w = Math.max(1, Math.min(WEEKS_PER_YEAR, parseInt(schedWeek) || 1));
+    const y = parseInt(schedYear) || state.year;
+    const wts = Math.max(1, Math.min(20, parseInt(schedWeeksToShow) || 6));
+    const r = scheduleMoviesInOwnedCinemas(Array.from(schedMovieIds), Array.from(schedCinemaIds), w, y, wts);
+    uiAlert(r.scheduled > 0 ? 'Scheduled ✓' : 'Scheduled', `${r.scheduled} movie${r.scheduled !== 1 ? 's' : ''} placed in ${schedCinemaIds.size} cinema${schedCinemaIds.size > 1 ? 's' : ''}${r.failed.length ? `\nFailed:\n• ${r.failed.join('\n• ')}` : ''}`);
+    setSchedOwnedOpen(false);
+  };
+
+  // Schedule movie in CHAIN (existing flow)
+  const openScheduleChain = (mid: string) => {
     const m = state.movies.find(mm => mm.id === mid);
     if (!m) return;
     setScheduleMovieId(mid);
-    // Default to movie's release date or current week + 4
     const tw = m.targetReleaseWeek || (m.status === 'released' ? m.releaseWeek : Math.min(WEEKS_PER_YEAR, state.week + 4));
     const ty = m.targetReleaseYear || (m.status === 'released' ? m.releaseYear : state.year);
     setScheduleWeek(tw); setScheduleYear(ty);
-    // Pre-select chains already in calendar for this movie
     const ex = calendar.find(c => c.movieId === mid);
     setScheduleChains(new Set(ex ? ex.chainIds : []));
   };
 
-  const submitSchedule = () => {
+  const submitScheduleChain = () => {
     if (!scheduleMovieId) return;
-    if (scheduleChains.size === 0) { uiAlert('Pick chains', 'Select at least one chain for this release.'); return; }
+    if (scheduleChains.size === 0) { uiAlert('Pick chains', 'Select at least one chain.'); return; }
     const r = scheduleMovieInCinemas(scheduleMovieId, Array.from(scheduleChains), scheduleWeek, scheduleYear);
     if (r.error) { uiAlert('Cannot Schedule', r.error); return; }
     setScheduleMovieId(null); setScheduleChains(new Set());
@@ -135,21 +180,16 @@ export default function CinemasScreen() {
 
   return (
     <SafeAreaView style={s.container} edges={['top', 'bottom']}>
-      <TopBar title="Cinema Distribution" onBack={() => router.back()} onHome={() => router.replace('/dashboard')} />
+      <TopBar title="Cinemas" onBack={() => router.back()} onHome={() => router.replace('/dashboard')} />
 
-      {/* Tab bar */}
       <View style={s.tabbar}>
         {([
           { k: 'deals' as Tab, label: 'Deals', icon: 'handshake' },
           { k: 'manager' as Tab, label: 'Manager', icon: 'robot', badge: proposals.length },
-          { k: 'bulk' as Tab, label: 'Bulk', icon: 'package-variant' },
+          { k: 'mine' as Tab, label: 'My Cinemas', icon: 'home-city', badge: owned.length },
           { k: 'calendar' as Tab, label: 'Calendar', icon: 'calendar-month' },
         ]).map(t => (
-          <TouchableOpacity
-            key={t.k}
-            style={[s.tabBtn, tab === t.k && s.tabBtnActive]}
-            onPress={() => setTab(t.k)}
-            testID={`tab-${t.k}`}>
+          <TouchableOpacity key={t.k} style={[s.tabBtn, tab === t.k && s.tabBtnActive]} onPress={() => setTab(t.k)} testID={`tab-${t.k}`}>
             <MaterialCommunityIcons name={t.icon as any} size={16} color={tab === t.k ? T.cardDark : T.textDim} />
             <Text style={[s.tabTxt, tab === t.k && { color: T.cardDark }]}>{t.label}</Text>
             {(t as any).badge ? <View style={s.tabBadge}><Text style={s.tabBadgeTxt}>{(t as any).badge}</Text></View> : null}
@@ -157,15 +197,43 @@ export default function CinemasScreen() {
         ))}
       </View>
 
-      <ScrollView contentContainerStyle={{ padding: 12, paddingBottom: 24 }}>
+      <ScrollView contentContainerStyle={{ padding: 12, paddingBottom: 32 }}>
         {tab === 'deals' && (
           <>
             <View style={s.intro}>
               <MaterialCommunityIcons name="theater" size={28} color={T.cyan} />
-              <Text style={s.introTxt}>Cinema deals share box office. Opening weeks favour studios; later weeks shift to cinemas.</Text>
+              <Text style={s.introTxt}>Cinema deals share box office with chain partners. Opening weeks favour studios; later weeks shift to chains.</Text>
             </View>
 
-            {playerDeals.length > 0 ? (
+            <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
+              <TouchableOpacity style={[s.modeBtn, !bulkMode && { backgroundColor: T.cyan }]} onPress={() => setBulkMode(false)} testID="mode-single">
+                <Text style={[s.modeBtnTxt, !bulkMode && { color: T.cardDark }]}>SINGLE NEGOTIATION</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={[s.modeBtn, bulkMode && { backgroundColor: T.green }]} onPress={() => setBulkMode(true)} testID="mode-bulk">
+                <Text style={[s.modeBtnTxt, bulkMode && { color: T.cardDark }]}>BULK SIGN</Text>
+              </TouchableOpacity>
+            </View>
+
+            {bulkMode ? (
+              <>
+                <View style={s.bulkBar}>
+                  <Text style={s.bulkBarTxt}>{bulkSelected.size} chain{bulkSelected.size !== 1 ? 's' : ''} selected</Text>
+                  <View style={{ flexDirection: 'row', gap: 6 }}>
+                    {[5, 7, 10].map(y => (
+                      <TouchableOpacity key={y} style={[s.yearChip, bulkYears === y && { backgroundColor: T.cyan }]} onPress={() => setBulkYears(y)} testID={`bulk-years-${y}`}>
+                        <Text style={[s.yearTxt, bulkYears === y && { color: T.cardDark }]}>{y}y</Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                </View>
+                <TouchableOpacity style={[s.signBtn, bulkSelected.size === 0 && { opacity: 0.4 }]} onPress={submitBulkChainDeals} disabled={bulkSelected.size === 0} testID="bulk-sign-btn">
+                  <MaterialCommunityIcons name="handshake" size={20} color={T.cardDark} />
+                  <Text style={s.signTxt}>SIGN {bulkSelected.size} CHAIN{bulkSelected.size !== 1 ? 'S' : ''} ({bulkYears}y EACH)</Text>
+                </TouchableOpacity>
+              </>
+            ) : null}
+
+            {playerDeals.length > 0 && !bulkMode ? (
               <>
                 <SectionHeader title="Active Deals" />
                 {playerDeals.map(d => {
@@ -185,31 +253,33 @@ export default function CinemasScreen() {
               </>
             ) : null}
 
-            <SectionHeader title="Available Chains" />
+            <SectionHeader title={bulkMode ? 'Pick Chains To Sign' : 'Available Chains'} />
             {CINEMA_REGIONS.map(region => {
-              const chains = CINEMA_CHAINS.filter(c => c.region === region);
+              const chains = CINEMA_CHAINS.filter(c => c.region === region && (!bulkMode || !playerDeals.find(d => d.chainId === c.id)));
+              if (!chains.length) return null;
               const activeInRegion = chains.filter(c => playerDeals.find(d => d.chainId === c.id)).length;
               return (
                 <View key={region} style={{ marginTop: 10 }}>
                   <View style={s.regionBar}>
                     <MaterialCommunityIcons name="map-marker-radius" size={16} color={T.cardDark} />
                     <Text style={s.regionLbl}>{region.toUpperCase()}</Text>
-                    <Text style={s.regionMeta}>{activeInRegion}/{chains.length} signed</Text>
+                    {!bulkMode ? <Text style={s.regionMeta}>{activeInRegion}/{chains.length} signed</Text> : null}
                   </View>
                   {chains.map(chain => {
                     const existing = playerDeals.find(d => d.chainId === chain.id);
+                    const sel = bulkSelected.has(chain.id);
                     return (
                       <TouchableOpacity
                         key={chain.id}
-                        style={[s.chainRow, existing && { borderColor: T.green }]}
-                        onPress={() => existing ? uiAlert('Already signed', `Active deal with ${chain.name}.`) : openModal(chain.id)}
+                        style={[s.chainRow, existing && { borderColor: T.green }, bulkMode && sel && { borderColor: T.green, backgroundColor: '#1a3a25' }]}
+                        onPress={() => bulkMode ? toggleBulkChain(chain.id) : (existing ? uiAlert('Already signed', `Active deal with ${chain.name}.`) : openModal(chain.id))}
                         testID={`chain-${chain.id}`}>
-                        <MaterialCommunityIcons name="theater" size={22} color={existing ? T.green : T.cyan} />
+                        <MaterialCommunityIcons name={bulkMode ? (sel ? 'checkbox-marked' : 'checkbox-blank-outline') : (existing ? 'check-circle' : 'theater')} size={22} color={bulkMode ? (sel ? T.green : T.textDim) : (existing ? T.green : T.cyan)} />
                         <View style={{ flex: 1, paddingHorizontal: 8 }}>
                           <Text style={s.chainName}>{chain.name}</Text>
                           <Text style={s.chainSub}>{chain.theaters.toLocaleString()} theaters · Reputation {chain.reputation}/100{existing ? ' · ACTIVE' : ''}</Text>
                         </View>
-                        <MaterialCommunityIcons name={existing ? 'check-circle' : 'chevron-right'} size={22} color={existing ? T.green : T.textDim} />
+                        {!bulkMode ? <MaterialCommunityIcons name={existing ? 'check-circle' : 'chevron-right'} size={22} color={existing ? T.green : T.textDim} /> : null}
                       </TouchableOpacity>
                     );
                   })}
@@ -223,14 +293,12 @@ export default function CinemasScreen() {
           <>
             <View style={[s.intro, { borderColor: T.yellow }]}>
               <MaterialCommunityIcons name="robot" size={28} color={T.yellow} />
-              <Text style={s.introTxt}>Cinema Manager negotiates optimal deals (not perfect — fair) and presents them for your approval. You stay in the driver's seat.</Text>
+              <Text style={s.introTxt}>Cinema Manager negotiates optimal deals (not perfect — fair) and presents them for your approval.</Text>
             </View>
-
-            <TouchableOpacity style={s.refreshBtn} onPress={refreshProposals} testID="refresh-proposals-btn">
+            <TouchableOpacity style={s.refreshBtn} onPress={() => { const r = generateCinemaProposals(); uiAlert('Cinema Manager', r.created > 0 ? `${r.created} new deal proposal${r.created > 1 ? 's' : ''}.` : 'No new deals — all chains have active deals or pending proposals.'); }} testID="refresh-proposals-btn">
               <MaterialCommunityIcons name="refresh" size={18} color={T.cardDark} />
               <Text style={s.refreshTxt}>SCAN FOR NEW DEALS</Text>
             </TouchableOpacity>
-
             {proposals.length === 0 ? (
               <Text style={s.empty}>No proposals waiting. Manager auto-scans every 4 weeks, or tap above.</Text>
             ) : proposals.map(p => {
@@ -251,12 +319,10 @@ export default function CinemasScreen() {
                   </ScrollView>
                   <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
                     <TouchableOpacity style={[s.actionBtn, { backgroundColor: T.green }]} onPress={() => { const r = approveCinemaProposal(p.id); if (r.error) uiAlert('Cannot Approve', r.error); else uiAlert('Approved ✓', `${chain?.name} signed.`); }} testID={`approve-${p.id}`}>
-                      <MaterialCommunityIcons name="check-bold" size={16} color={T.cardDark} />
-                      <Text style={s.actionBtnTxt}>APPROVE</Text>
+                      <MaterialCommunityIcons name="check-bold" size={16} color={T.cardDark} /><Text style={s.actionBtnTxt}>APPROVE</Text>
                     </TouchableOpacity>
                     <TouchableOpacity style={[s.actionBtn, { backgroundColor: T.red }]} onPress={() => rejectCinemaProposal(p.id)} testID={`reject-${p.id}`}>
-                      <MaterialCommunityIcons name="close-thick" size={16} color={T.cardDark} />
-                      <Text style={s.actionBtnTxt}>REJECT</Text>
+                      <MaterialCommunityIcons name="close-thick" size={16} color={T.cardDark} /><Text style={s.actionBtnTxt}>REJECT</Text>
                     </TouchableOpacity>
                   </View>
                 </View>
@@ -265,52 +331,97 @@ export default function CinemasScreen() {
           </>
         )}
 
-        {tab === 'bulk' && (
+        {tab === 'mine' && (
           <>
             <View style={[s.intro, { borderColor: T.green }]}>
-              <MaterialCommunityIcons name="package-variant" size={28} color={T.green} />
-              <Text style={s.introTxt}>Sign multiple cinema deals at once at neutral terms. Selected chains will use mid-range optimal terms — counter-offers auto-accepted.</Text>
+              <MaterialCommunityIcons name="home-city" size={28} color={T.green} />
+              <Text style={s.introTxt}>Build & operate your own cinemas. Keep 100% of cinema-side revenue, schedule your movies directly, no chain shares.</Text>
             </View>
 
-            <View style={s.bulkBar}>
-              <Text style={s.bulkBarTxt}>{bulkSelected.size} chain{bulkSelected.size !== 1 ? 's' : ''} selected</Text>
-              <View style={{ flexDirection: 'row', gap: 6 }}>
-                {[5, 7, 10].map(y => (
-                  <TouchableOpacity key={y} style={[s.yearChip, bulkYears === y && { backgroundColor: T.cyan }]} onPress={() => setBulkYears(y)} testID={`bulk-years-${y}`}>
-                    <Text style={[s.yearTxt, bulkYears === y && { color: T.cardDark }]}>{y}y</Text>
-                  </TouchableOpacity>
+            {/* Build form */}
+            <SectionHeader title="Bulk-Build Cinemas" />
+            <View style={s.buildBox}>
+              <Text style={s.buildHeader}>Enter how many of each size per region. Press BUILD to construct.</Text>
+              <View style={s.specRow}>
+                {SIZES.map(sz => (
+                  <View key={sz} style={s.specCol}>
+                    <Text style={s.specLbl}>{sz.toUpperCase()}</Text>
+                    <Text style={s.specVal}>${OWNED_CINEMA_SPECS[sz].buildCost}M</Text>
+                    <Text style={s.specOpex}>{OWNED_CINEMA_SPECS[sz].screens} scr · ${OWNED_CINEMA_SPECS[sz].weeklyOpex}M/wk</Text>
+                  </View>
                 ))}
               </View>
-            </View>
-            <TouchableOpacity style={[s.signBtn, bulkSelected.size === 0 && { opacity: 0.4 }]} onPress={submitBulk} disabled={bulkSelected.size === 0} testID="bulk-sign-btn">
-              <MaterialCommunityIcons name="handshake" size={20} color={T.cardDark} />
-              <Text style={s.signTxt}>SIGN {bulkSelected.size} CHAIN{bulkSelected.size !== 1 ? 'S' : ''} ({bulkYears}y EACH)</Text>
-            </TouchableOpacity>
-
-            {CINEMA_REGIONS.map(region => {
-              const chains = CINEMA_CHAINS.filter(c => c.region === region && !playerDeals.find(d => d.chainId === c.id));
-              if (!chains.length) return null;
-              return (
-                <View key={region} style={{ marginTop: 10 }}>
-                  <View style={s.regionBar}>
-                    <MaterialCommunityIcons name="map-marker-radius" size={16} color={T.cardDark} />
-                    <Text style={s.regionLbl}>{region.toUpperCase()}</Text>
+              {CINEMA_REGIONS.map(region => (
+                <View key={region} style={s.buildRegionRow}>
+                  <Text style={s.buildRegionLbl}>{region}</Text>
+                  <View style={{ flexDirection: 'row', gap: 6 }}>
+                    {SIZES.map(sz => (
+                      <TextInput
+                        key={sz}
+                        value={buildPlan[`${region}|${sz}`] || ''}
+                        onChangeText={(t) => setBuildPlan(prev => ({ ...prev, [`${region}|${sz}`]: t.replace(/[^0-9]/g, '') }))}
+                        keyboardType="numeric"
+                        placeholder="0"
+                        placeholderTextColor={T.textMute}
+                        style={s.buildInp}
+                        testID={`build-${region.replace(/\s+/g, '-').toLowerCase()}-${sz}`}
+                      />
+                    ))}
                   </View>
-                  {chains.map(chain => {
-                    const sel = bulkSelected.has(chain.id);
-                    return (
-                      <TouchableOpacity key={chain.id} style={[s.chainRow, sel && { borderColor: T.green, backgroundColor: '#1a3a25' }]} onPress={() => toggleBulk(chain.id)} testID={`bulk-chain-${chain.id}`}>
-                        <MaterialCommunityIcons name={sel ? 'checkbox-marked' : 'checkbox-blank-outline'} size={22} color={sel ? T.green : T.textDim} />
-                        <View style={{ flex: 1, paddingHorizontal: 8 }}>
-                          <Text style={s.chainName}>{chain.name}</Text>
-                          <Text style={s.chainSub}>{chain.theaters.toLocaleString()} theaters · Rep {chain.reputation}/100</Text>
-                        </View>
-                      </TouchableOpacity>
-                    );
-                  })}
                 </View>
-              );
-            })}
+              ))}
+              <View style={s.buildSummary}>
+                <Text style={s.buildSummaryTxt}>{buildTotalCount} cinema{buildTotalCount !== 1 ? 's' : ''}</Text>
+                <Text style={[s.buildSummaryTxt, { color: state.player.cash * 1000 >= buildTotalCost ? T.green : T.red }]}>${buildTotalCost.toFixed(0)}M total</Text>
+              </View>
+              <TouchableOpacity style={[s.signBtn, (buildTotalCount === 0 || state.player.cash * 1000 < buildTotalCost) && { opacity: 0.4 }]} onPress={submitBuild} disabled={buildTotalCount === 0 || state.player.cash * 1000 < buildTotalCost} testID="build-cinemas-btn">
+                <MaterialCommunityIcons name="hammer-wrench" size={20} color={T.cardDark} />
+                <Text style={s.signTxt}>BUILD {buildTotalCount} CINEMA{buildTotalCount !== 1 ? 'S' : ''}</Text>
+              </TouchableOpacity>
+            </View>
+
+            {/* Owned cinemas list */}
+            <SectionHeader title={`My Cinemas · ${owned.length}`} />
+            {owned.length === 0 ? (
+              <Text style={s.empty}>No cinemas built yet. Use the form above to bulk-build.</Text>
+            ) : (
+              <>
+                <TouchableOpacity style={s.licenseBtn} onPress={openSchedOwned} testID="bulk-license-owned-btn">
+                  <MaterialCommunityIcons name="filmstrip" size={18} color={T.cardDark} />
+                  <Text style={s.licenseBtnTxt}>BULK-SCHEDULE MOVIES INTO MY CINEMAS</Text>
+                </TouchableOpacity>
+                {CINEMA_REGIONS.map(region => {
+                  const list = owned.filter(c => c.region === region);
+                  if (!list.length) return null;
+                  return (
+                    <View key={region} style={{ marginTop: 8 }}>
+                      <View style={s.regionBar}>
+                        <MaterialCommunityIcons name="map-marker-radius" size={16} color={T.cardDark} />
+                        <Text style={s.regionLbl}>{region.toUpperCase()}</Text>
+                        <Text style={s.regionMeta}>{list.length} cinema{list.length > 1 ? 's' : ''} · {list.reduce((a, c) => a + c.screens, 0)} screens</Text>
+                      </View>
+                      {list.map(c => {
+                        const playing = c.currentMovieId ? state.movies.find(m => m.id === c.currentMovieId) : null;
+                        return (
+                          <View key={c.id} style={s.ownedRow} testID={`owned-${c.id}`}>
+                            <MaterialCommunityIcons name="movie-roll" size={22} color={T.green} />
+                            <View style={{ flex: 1, paddingHorizontal: 8 }}>
+                              <Text style={s.chainName}>{c.name}</Text>
+                              <Text style={s.chainSub}>{c.size.toUpperCase()} · {c.screens} screens · ${c.weeklyOpex.toFixed(1)}M/wk opex</Text>
+                              {playing ? <Text style={s.nowPlayingTxt}>▶ Now playing: {playing.title} (wk {c.currentRunWeeks})</Text> : null}
+                              {(c.scheduledReleases || []).length > 0 ? <Text style={s.scheduledTxt}>📅 {(c.scheduledReleases || []).length} scheduled</Text> : null}
+                            </View>
+                            <TouchableOpacity onPress={() => { if (confirm(`Demolish ${c.name}? You'll get $${(c.buildCost * 0.3).toFixed(0)}M salvage.`)) demolishOwnedCinema(c.id); }} testID={`demolish-${c.id}`}>
+                              <MaterialCommunityIcons name="bulldozer" size={20} color={T.red} />
+                            </TouchableOpacity>
+                          </View>
+                        );
+                      })}
+                    </View>
+                  );
+                })}
+              </>
+            )}
           </>
         )}
 
@@ -318,18 +429,16 @@ export default function CinemasScreen() {
           <>
             <View style={[s.intro, { borderColor: T.magenta }]}>
               <MaterialCommunityIcons name="calendar-month" size={28} color={T.magenta} />
-              <Text style={s.introTxt}>Map your releases to specific cinema chains. The calendar enforces release windows — you cannot schedule a movie before its production completes.</Text>
+              <Text style={s.introTxt}>Map your releases to chain partners (deals) or owned cinemas. Release windows enforced — cannot schedule before production completes.</Text>
             </View>
 
-            {playerDeals.length === 0 ? (
-              <Text style={s.empty}>Sign cinema deals first — then schedule your movies into them.</Text>
-            ) : null}
-
-            <SectionHeader title="My Movies" />
             {playerMovies.length === 0 ? (
               <Text style={s.empty}>No movies yet. Create one from the dashboard.</Text>
-            ) : playerMovies.map(m => {
+            ) : null}
+
+            {playerMovies.map(m => {
               const sched = calendar.find(c => c.movieId === m.id);
+              const ownedRuns = owned.flatMap(c => (c.scheduledReleases || []).filter(r => r.movieId === m.id).map(r => ({ cinema: c, run: r })));
               const isReleased = m.status === 'released';
               const isComingSoon = m.status === 'production';
               const earliestWeek = m.targetReleaseWeek || (isReleased ? m.releaseWeek : null);
@@ -347,32 +456,36 @@ export default function CinemasScreen() {
                         {earliestWeek && earliestYear ? ` · target W${earliestWeek} Y${earliestYear}` : ''}
                       </Text>
                     </View>
-                    <TouchableOpacity style={[s.smallBtn, { backgroundColor: sched ? T.yellow : T.cyan }]} onPress={() => openSchedule(m.id)} disabled={playerDeals.length === 0} testID={`schedule-${m.id}`}>
-                      <Text style={[s.smallBtnTxt, { color: T.cardDark }]}>{sched ? 'EDIT' : 'SCHEDULE'}</Text>
+                    <TouchableOpacity style={[s.smallBtn, { backgroundColor: sched ? T.yellow : T.cyan }]} onPress={() => openScheduleChain(m.id)} disabled={playerDeals.length === 0} testID={`schedule-chain-${m.id}`}>
+                      <Text style={[s.smallBtnTxt, { color: T.cardDark }]}>{sched ? 'CHAIN' : 'CHAIN'}</Text>
                     </TouchableOpacity>
                   </View>
                   {sched ? (
                     <View style={s.calSchedRow}>
-                      <Text style={s.calSchedTxt}>📅 W{sched.scheduledWeek} Y{sched.scheduledYear} · {sched.chainIds.length} chain{sched.chainIds.length > 1 ? 's' : ''}</Text>
-                      <TouchableOpacity onPress={() => unscheduleMovieFromCinemas(m.id)} testID={`unschedule-${m.id}`}>
+                      <Text style={s.calSchedTxt}>📅 Chains: W{sched.scheduledWeek} Y{sched.scheduledYear} · {sched.chainIds.length} chain{sched.chainIds.length > 1 ? 's' : ''}</Text>
+                      <TouchableOpacity onPress={() => unscheduleMovieFromCinemas(m.id)} testID={`unschedule-chain-${m.id}`}>
                         <MaterialCommunityIcons name="close-circle" size={18} color={T.red} />
                       </TouchableOpacity>
+                    </View>
+                  ) : null}
+                  {ownedRuns.length > 0 ? (
+                    <View style={[s.calSchedRow, { borderTopWidth: 1, borderColor: T.border, paddingTop: 6 }]}>
+                      <Text style={[s.calSchedTxt, { color: T.green }]}>🎟 Mine: {ownedRuns.length} run{ownedRuns.length > 1 ? 's' : ''} (W{ownedRuns[0].run.fromWeek} Y{ownedRuns[0].run.fromYear})</Text>
                     </View>
                   ) : null}
                 </View>
               );
             })}
 
-            {/* Pre-licensing window guidance */}
             <View style={s.preLicBox}>
               <Text style={s.preLicTitle}>🔒 Release Window Guard</Text>
-              <Text style={s.preLicTxt}>Movies can only be scheduled at or after their production release date.{"\n"}Filming/coming-soon titles cannot be scheduled before they finish production.</Text>
+              <Text style={s.preLicTxt}>Movies can only be scheduled at or after their production release date. Filming/coming-soon titles cannot be scheduled before they finish production.</Text>
             </View>
           </>
         )}
       </ScrollView>
 
-      {/* Negotiation Modal (existing flow) */}
+      {/* Chain Negotiation Modal */}
       <Modal visible={!!chainId} transparent animationType="slide" onRequestClose={() => setChainId(null)}>
         {chainId ? (() => {
           const chain = CINEMA_CHAINS.find(c => c.id === chainId);
@@ -383,7 +496,6 @@ export default function CinemasScreen() {
               <View style={s.modalCard}>
                 <Text style={s.modalTitle}>{chain.name}</Text>
                 <Text style={s.modalSub}>{chain.region} · {chain.theaters.toLocaleString()} theaters · Rep {chain.reputation}</Text>
-
                 <Text style={s.fieldLbl}>YEARS (5–10)</Text>
                 <View style={s.yearsRow}>
                   {[5, 7, 10].map(y => (
@@ -392,35 +504,26 @@ export default function CinemasScreen() {
                     </TouchableOpacity>
                   ))}
                 </View>
-
                 <Text style={s.fieldLbl}>OPENING WEEK STUDIO % (range {(range.minOpen * 100).toFixed(0)}–{(range.maxOpen * 100).toFixed(0)}%)</Text>
                 <TextInput value={openShare} onChangeText={setOpenShare} keyboardType="decimal-pad" style={s.inp} placeholder="e.g. 0.68" placeholderTextColor={T.textMute} testID="open-share-input" />
-
                 <Text style={s.fieldLbl}>LATE WEEK STUDIO % (range {(range.minLate * 100).toFixed(0)}–{(range.maxLate * 100).toFixed(0)}%)</Text>
                 <TextInput value={lateShare} onChangeText={setLateShare} keyboardType="decimal-pad" style={s.inp} placeholder="e.g. 0.42" placeholderTextColor={T.textMute} testID="late-share-input" />
-
-                <Text style={s.modalHint}>Higher % = more revenue but harder to sign. Stay near midpoint to be safe.</Text>
-
                 {statusMsg ? (
                   <View style={[s.statusBox, statusMsg.kind === 'ok' ? { borderColor: T.green, backgroundColor: T.green + '22' } : statusMsg.kind === 'counter' ? { borderColor: T.yellow, backgroundColor: T.yellow + '22' } : { borderColor: '#E84545', backgroundColor: '#E8454522' }]} testID="cinema-status">
                     <Text style={[s.statusTxt, statusMsg.kind === 'ok' ? { color: T.green } : statusMsg.kind === 'counter' ? { color: T.yellow } : { color: '#E84545' }]}>{statusMsg.text}</Text>
                   </View>
                 ) : null}
-
                 {chainCounter ? (
                   <View style={s.counterBox}>
                     <Text style={s.counterTitle}>CHAIN COUNTER OFFER</Text>
                     <Text style={s.counterTxt}>Opening: {(chainCounter.openShare * 100).toFixed(0)}%  ·  Late: {(chainCounter.lateShare * 100).toFixed(0)}%  ·  {chainCounter.years}y</Text>
                     <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
                       <TouchableOpacity style={[s.counterBtn, { backgroundColor: T.green }]} onPress={acceptCounter} testID="accept-counter-btn"><Text style={[s.counterBtnTxt, { color: T.cardDark }]}>Accept</Text></TouchableOpacity>
-                      <TouchableOpacity style={[s.counterBtn, { backgroundColor: T.cyan }]}
-                        onPress={() => { setOpenShare(chainCounter.openShare.toFixed(2)); setLateShare(chainCounter.lateShare.toFixed(2)); setChainCounter(null); }}
-                        testID="counter-again-btn"><Text style={[s.counterBtnTxt, { color: T.cardDark }]}>Counter</Text></TouchableOpacity>
+                      <TouchableOpacity style={[s.counterBtn, { backgroundColor: T.cyan }]} onPress={() => { setOpenShare(chainCounter.openShare.toFixed(2)); setLateShare(chainCounter.lateShare.toFixed(2)); setChainCounter(null); }} testID="counter-again-btn"><Text style={[s.counterBtnTxt, { color: T.cardDark }]}>Counter</Text></TouchableOpacity>
                       <TouchableOpacity style={[s.counterBtn, { backgroundColor: T.card }]} onPress={() => setChainId(null)} testID="walk-away-btn"><Text style={[s.counterBtnTxt, { color: T.text }]}>Walk Away</Text></TouchableOpacity>
                     </View>
                   </View>
                 ) : null}
-
                 <TouchableOpacity style={s.signBtn} onPress={submitDeal} testID="sign-deal-btn">
                   <MaterialCommunityIcons name="handshake" size={20} color={T.cardDark} />
                   <Text style={s.signTxt}>{round === 1 ? 'NEGOTIATE & SIGN' : `RE-SUBMIT (Round ${round})`}</Text>
@@ -432,7 +535,7 @@ export default function CinemasScreen() {
         })() : <View />}
       </Modal>
 
-      {/* Schedule Modal */}
+      {/* Schedule chain modal */}
       <Modal visible={!!scheduleMovieId} transparent animationType="slide" onRequestClose={() => setScheduleMovieId(null)}>
         {scheduleMovieId ? (() => {
           const m = state.movies.find(mm => mm.id === scheduleMovieId);
@@ -440,15 +543,12 @@ export default function CinemasScreen() {
           return (
             <View style={s.modalBg}>
               <View style={s.modalCard}>
-                <Text style={s.modalTitle}>Schedule: {m.title}</Text>
-                <Text style={s.modalSub}>{m.status === 'production' ? `${m.weeksToRelease}w until production complete` : 'Released'}</Text>
-
+                <Text style={s.modalTitle}>Schedule (chains): {m.title}</Text>
                 <Text style={s.fieldLbl}>RELEASE WEEK / YEAR</Text>
                 <View style={{ flexDirection: 'row', gap: 8 }}>
                   <TextInput value={String(scheduleWeek)} onChangeText={(t) => setScheduleWeek(Math.max(1, Math.min(WEEKS_PER_YEAR, parseInt(t) || 1)))} keyboardType="numeric" style={[s.inp, { flex: 1 }]} placeholder="Week 1-48" testID="sched-week-input" />
                   <TextInput value={String(scheduleYear)} onChangeText={(t) => setScheduleYear(parseInt(t) || state.year)} keyboardType="numeric" style={[s.inp, { flex: 1 }]} placeholder="Year" testID="sched-year-input" />
                 </View>
-
                 <Text style={s.fieldLbl}>CINEMA CHAINS (active deals only)</Text>
                 <ScrollView style={{ maxHeight: 220 }}>
                   {playerDeals.map(d => {
@@ -456,20 +556,17 @@ export default function CinemasScreen() {
                     if (!chain) return null;
                     const sel = scheduleChains.has(chain.id);
                     return (
-                      <TouchableOpacity key={chain.id} style={[s.chainRow, sel && { borderColor: T.green, backgroundColor: '#1a3a25' }]} onPress={() => {
-                        setScheduleChains(prev => { const next = new Set(prev); if (next.has(chain.id)) next.delete(chain.id); else next.add(chain.id); return next; });
-                      }} testID={`sched-chain-${chain.id}`}>
+                      <TouchableOpacity key={chain.id} style={[s.chainRow, sel && { borderColor: T.green, backgroundColor: '#1a3a25' }]} onPress={() => { setScheduleChains(prev => { const next = new Set(prev); if (next.has(chain.id)) next.delete(chain.id); else next.add(chain.id); return next; }); }} testID={`sched-chain-${chain.id}`}>
                         <MaterialCommunityIcons name={sel ? 'checkbox-marked' : 'checkbox-blank-outline'} size={20} color={sel ? T.green : T.textDim} />
                         <View style={{ flex: 1, paddingHorizontal: 8 }}>
                           <Text style={s.chainName}>{chain.name}</Text>
-                          <Text style={s.chainSub}>{chain.region} · {d.guaranteedTheaters.toLocaleString()} theaters</Text>
+                          <Text style={s.chainSub}>{chain.region}</Text>
                         </View>
                       </TouchableOpacity>
                     );
                   })}
                 </ScrollView>
-
-                <TouchableOpacity style={s.signBtn} onPress={submitSchedule} testID="confirm-schedule-btn">
+                <TouchableOpacity style={s.signBtn} onPress={submitScheduleChain} testID="confirm-schedule-chain-btn">
                   <MaterialCommunityIcons name="calendar-check" size={20} color={T.cardDark} />
                   <Text style={s.signTxt}>LOCK SCHEDULE</Text>
                 </TouchableOpacity>
@@ -478,6 +575,59 @@ export default function CinemasScreen() {
             </View>
           );
         })() : <View />}
+      </Modal>
+
+      {/* Schedule owned cinemas modal */}
+      <Modal visible={schedOwnedOpen} transparent animationType="slide" onRequestClose={() => setSchedOwnedOpen(false)}>
+        <View style={s.modalBg}>
+          <View style={s.modalCard}>
+            <Text style={s.modalTitle}>Bulk-Schedule (My Cinemas)</Text>
+            <Text style={s.modalSub}>Multi-select movies → multi-select cinemas → set start week. Window guard enforced.</Text>
+
+            <Text style={s.fieldLbl}>FROM WEEK / YEAR</Text>
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              <TextInput value={schedWeek} onChangeText={setSchedWeek} keyboardType="numeric" style={[s.inp, { flex: 1 }]} placeholder="Week" testID="sched-owned-week-input" />
+              <TextInput value={schedYear} onChangeText={setSchedYear} keyboardType="numeric" style={[s.inp, { flex: 1 }]} placeholder="Year" testID="sched-owned-year-input" />
+              <TextInput value={schedWeeksToShow} onChangeText={setSchedWeeksToShow} keyboardType="numeric" style={[s.inp, { flex: 1 }]} placeholder="Show wks" testID="sched-owned-weeks-input" />
+            </View>
+
+            <Text style={s.fieldLbl}>MOVIES ({schedMovieIds.size} selected)</Text>
+            <ScrollView style={{ maxHeight: 160 }}>
+              {playerMovies.map(m => {
+                const sel = schedMovieIds.has(m.id);
+                return (
+                  <TouchableOpacity key={m.id} style={[s.chainRow, sel && { borderColor: T.green, backgroundColor: '#1a3a25' }]} onPress={() => setSchedMovieIds(prev => { const n = new Set(prev); if (n.has(m.id)) n.delete(m.id); else n.add(m.id); return n; })} testID={`sched-owned-movie-${m.id}`}>
+                    <MaterialCommunityIcons name={sel ? 'checkbox-marked' : 'checkbox-blank-outline'} size={18} color={sel ? T.green : T.textDim} />
+                    <Text style={[s.chainName, { paddingHorizontal: 6, fontSize: 12 }]} numberOfLines={1}>{m.title}</Text>
+                    <Text style={[s.chainSub, { fontSize: 10 }]}>{m.status}</Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+
+            <Text style={s.fieldLbl}>OWNED CINEMAS ({schedCinemaIds.size} selected)</Text>
+            <ScrollView style={{ maxHeight: 160 }}>
+              {owned.map(c => {
+                const sel = schedCinemaIds.has(c.id);
+                return (
+                  <TouchableOpacity key={c.id} style={[s.chainRow, sel && { borderColor: T.green, backgroundColor: '#1a3a25' }]} onPress={() => setSchedCinemaIds(prev => { const n = new Set(prev); if (n.has(c.id)) n.delete(c.id); else n.add(c.id); return n; })} testID={`sched-owned-cinema-${c.id}`}>
+                    <MaterialCommunityIcons name={sel ? 'checkbox-marked' : 'checkbox-blank-outline'} size={18} color={sel ? T.green : T.textDim} />
+                    <View style={{ flex: 1, paddingHorizontal: 6 }}>
+                      <Text style={[s.chainName, { fontSize: 12 }]}>{c.name}</Text>
+                      <Text style={[s.chainSub, { fontSize: 10 }]}>{c.region} · {c.size} · {c.screens} scr</Text>
+                    </View>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+
+            <TouchableOpacity style={s.signBtn} onPress={submitSchedOwned} testID="confirm-sched-owned-btn">
+              <MaterialCommunityIcons name="calendar-check" size={20} color={T.cardDark} />
+              <Text style={s.signTxt}>SCHEDULE {schedMovieIds.size}× {schedCinemaIds.size}</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={s.cancelBtn} onPress={() => setSchedOwnedOpen(false)}><Text style={s.cancelTxt}>Cancel</Text></TouchableOpacity>
+          </View>
+        </View>
       </Modal>
     </SafeAreaView>
   );
@@ -488,13 +638,16 @@ const s = StyleSheet.create({
   tabbar: { flexDirection: 'row', backgroundColor: T.cardDark, borderBottomWidth: 2, borderColor: T.border },
   tabBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, paddingVertical: 10, position: 'relative' },
   tabBtnActive: { backgroundColor: T.cyan },
-  tabTxt: { color: T.textDim, fontWeight: '900', fontSize: 12, letterSpacing: 0.5 },
+  tabTxt: { color: T.textDim, fontWeight: '900', fontSize: 11, letterSpacing: 0.3 },
   tabBadge: { position: 'absolute', top: 4, right: 8, backgroundColor: T.red, borderRadius: 8, minWidth: 16, height: 16, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 3 },
   tabBadgeTxt: { color: '#fff', fontSize: 9, fontWeight: '900' },
 
   intro: { flexDirection: 'row', alignItems: 'center', backgroundColor: T.cardDark, padding: 12, borderRadius: 10, gap: 10, borderWidth: 2, borderColor: T.cyan },
   introTxt: { color: T.text, fontSize: 12, flex: 1 },
   empty: { color: T.textDim, fontStyle: 'italic', textAlign: 'center', padding: 20 },
+
+  modeBtn: { flex: 1, paddingVertical: 10, borderRadius: 8, alignItems: 'center', backgroundColor: T.cardDark, borderWidth: 2, borderColor: T.border },
+  modeBtnTxt: { color: T.text, fontWeight: '900', fontSize: 11, letterSpacing: 0.5 },
 
   dealCard: { backgroundColor: T.cardDark, padding: 12, borderRadius: 10, marginBottom: 8, borderWidth: 2, borderColor: T.green },
   chainRow: { flexDirection: 'row', alignItems: 'center', backgroundColor: T.cardDark, padding: 10, borderRadius: 8, marginBottom: 6, borderWidth: 2, borderColor: T.border },
@@ -514,11 +667,31 @@ const s = StyleSheet.create({
   bulkBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: T.cardDark, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 10, marginVertical: 10, borderWidth: 2, borderColor: T.green },
   bulkBarTxt: { color: T.green, fontWeight: '900', fontSize: 13 },
 
+  buildBox: { backgroundColor: T.cardDark, padding: 12, borderRadius: 10, borderWidth: 2, borderColor: T.green, marginVertical: 8 },
+  buildHeader: { color: T.textDim, fontSize: 11, fontStyle: 'italic', marginBottom: 8 },
+  specRow: { flexDirection: 'row', justifyContent: 'space-around', marginBottom: 8 },
+  specCol: { alignItems: 'center', flex: 1 },
+  specLbl: { color: T.cyan, fontWeight: '900', fontSize: 11, letterSpacing: 0.5 },
+  specVal: { color: T.text, fontWeight: '900', fontSize: 14 },
+  specOpex: { color: T.textDim, fontSize: 9, marginTop: 2 },
+  buildRegionRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 6, borderTopWidth: 1, borderColor: T.border },
+  buildRegionLbl: { color: T.text, fontWeight: '700', fontSize: 12, flex: 1 },
+  buildInp: { width: 44, height: 36, backgroundColor: T.bg, color: T.text, borderRadius: 6, borderWidth: 1, borderColor: T.border, textAlign: 'center', fontWeight: '900', fontSize: 14 },
+  buildSummary: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 8, marginTop: 6, borderTopWidth: 2, borderColor: T.border },
+  buildSummaryTxt: { color: T.text, fontWeight: '900', fontSize: 14 },
+
+  ownedRow: { flexDirection: 'row', alignItems: 'center', backgroundColor: T.cardDark, padding: 10, borderRadius: 8, marginBottom: 6, borderWidth: 2, borderColor: T.green },
+  nowPlayingTxt: { color: T.cyan, fontWeight: '700', fontSize: 11, marginTop: 2 },
+  scheduledTxt: { color: T.magenta, fontWeight: '700', fontSize: 11, marginTop: 2 },
+
+  licenseBtn: { flexDirection: 'row', backgroundColor: T.cyan, paddingVertical: 12, borderRadius: 10, alignItems: 'center', justifyContent: 'center', gap: 6, marginVertical: 8, borderWidth: 2, borderColor: T.border },
+  licenseBtnTxt: { color: T.cardDark, fontWeight: '900', fontSize: 12, letterSpacing: 0.5 },
+
   calMovieCard: { backgroundColor: T.cardDark, padding: 10, borderRadius: 10, marginBottom: 8, borderWidth: 2, borderColor: T.border },
   movieIcon: { width: 36, height: 36, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
   smallBtn: { paddingVertical: 6, paddingHorizontal: 10, borderRadius: 6, borderWidth: 1, borderColor: T.border },
   smallBtnTxt: { fontWeight: '900', fontSize: 11 },
-  calSchedRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 8, paddingTop: 8, borderTopWidth: 1, borderColor: T.border },
+  calSchedRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 8 },
   calSchedTxt: { color: T.magenta, fontWeight: '700', fontSize: 12 },
   preLicBox: { backgroundColor: T.cardDark, padding: 12, borderRadius: 10, marginTop: 14, borderWidth: 2, borderColor: T.orange },
   preLicTitle: { color: T.orange, fontWeight: '900', fontSize: 13, marginBottom: 4 },
@@ -533,7 +706,6 @@ const s = StyleSheet.create({
   yearChip: { backgroundColor: T.cardDark, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 8, borderWidth: 2, borderColor: T.border },
   yearTxt: { color: T.text, fontWeight: '900' },
   inp: { backgroundColor: T.cardDark, color: T.text, paddingVertical: 10, paddingHorizontal: 12, borderRadius: 8, borderWidth: 2, borderColor: T.border, marginTop: 6, fontSize: 16, fontWeight: '800' },
-  modalHint: { color: T.textDim, fontSize: 11, marginTop: 6, fontStyle: 'italic' },
   statusBox: { padding: 10, borderRadius: 8, marginTop: 10, borderWidth: 2 },
   statusTxt: { fontWeight: '900', fontSize: 13, textAlign: 'center' },
   counterBox: { backgroundColor: T.cardDark, padding: 12, borderRadius: 10, marginTop: 10, borderWidth: 2, borderColor: T.yellow },

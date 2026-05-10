@@ -1,7 +1,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react';
 import { GameState, Talent, Gender, Movie } from './types';
-import { newGame, simulateWeek as simWeek, simulateMultiple as simMulti, tickWeek, createMovie as createMov, launchPlayerStreamingService as launchSvc, updatePlayerStreamingService as updateSvc, deletePlayerStreamingService as deleteSvc, addMovieToStreaming as addToStream, setMovieTierAccess as setTierAcc, setLicensedMovieTierAccess as setLicTierAcc, removeMovieFromStreaming as removeFromStream, hireTalent as hireT, fireTalent as fireT, calculateTalentExpectations, calculateAcceptance, licenseMovieToStreaming as licenseStream, negotiateMovieLicense as negLicense, renewLicense as renewLic, setMovieReleaseDate as setRelDate, holdMovie as holdMov, setMarketingAllocation as setMktAlloc, setMarketingAuto as setMktAuto, setMarketingAutoBulk as setMktAutoBulk, computeOptimalMarketingAllocation as computeOptMkt, computeLicenseFee, acceptLicenseOffer as acceptLO, counterLicenseOffer as counterLO, rejectLicenseOffer as rejectLO, signNegotiatedContract as signNeg, placeFestivalBid as bidFest, signCinemaDeal as signCine, generateCinemaProposals as genCineProp, approveCinemaProposal as appCineProp, rejectCinemaProposal as rejCineProp, bulkSignCinemaDeals as bulkSignCine, scheduleMovieInCinemas as schedMovCine, unscheduleMovieFromCinemas as unschedMovCine, bulkLicenseMoviesToService as bulkLicMov, setMovieDescription as setMovDesc, signBulkLicenseDeal as signBLD, quoteBulkLicenseDeal as quoteBLD, signFranchiseBulkLicense as signFBL, quoteFranchiseBulkLicense as quoteFBL, proposeFranchiseTrade as propFr, acceptFranchiseOffer as accFr, counterFranchiseOffer as cntFr, rejectFranchiseOffer as rejFr, quoteFranchiseValue as qFr, proposeBulkCatalogLicense as propBC, acceptBulkCatalogOffer as accBC, counterBulkCatalogOffer as cntBC, rejectBulkCatalogOffer as rejBC, quoteBulkCatalogValue as qBC, quoteFutureReleasesValueB as qFut, quoteFranchiseBulkValueB as qFrBulk, acceptIPOffer as accIP, counterIPOffer as cntIP, rejectIPOffer as rejIP, quoteIPOffer as qIP, createOutboundIPListing as createOL, acceptOutboundBid as accOB, rejectOutboundBid as rejOB, counterOutboundBid as cntOB, LaunchStreamingArgs, HireTalentArgs, LicenseMovieArgs, BulkLicenseDealParams, FranchiseBulkLicenseParams } from './sim';
+import { newGame, simulateWeek as simWeek, simulateMultiple as simMulti, tickWeek, createMovie as createMov, launchPlayerStreamingService as launchSvc, updatePlayerStreamingService as updateSvc, deletePlayerStreamingService as deleteSvc, addMovieToStreaming as addToStream, setMovieTierAccess as setTierAcc, setLicensedMovieTierAccess as setLicTierAcc, removeMovieFromStreaming as removeFromStream, hireTalent as hireT, fireTalent as fireT, calculateTalentExpectations, calculateAcceptance, licenseMovieToStreaming as licenseStream, negotiateMovieLicense as negLicense, renewLicense as renewLic, setMovieReleaseDate as setRelDate, holdMovie as holdMov, setMarketingAllocation as setMktAlloc, setMarketingAuto as setMktAuto, setMarketingAutoBulk as setMktAutoBulk, computeOptimalMarketingAllocation as computeOptMkt, computeLicenseFee, acceptLicenseOffer as acceptLO, counterLicenseOffer as counterLO, rejectLicenseOffer as rejectLO, signNegotiatedContract as signNeg, placeFestivalBid as bidFest, signCinemaDeal as signCine, generateCinemaProposals as genCineProp, approveCinemaProposal as appCineProp, rejectCinemaProposal as rejCineProp, bulkSignCinemaDeals as bulkSignCine, scheduleMovieInCinemas as schedMovCine, unscheduleMovieFromCinemas as unschedMovCine, bulkLicenseMoviesToService as bulkLicMov, buildOwnedCinemas as buildOwnCin, scheduleMoviesInOwnedCinemas as schedOwnCin, unscheduleOwnedCinemaRun as unschedOwnCinRun, demolishOwnedCinema as demolishOwnCin, OWNED_CINEMA_SPECS, setMovieDescription as setMovDesc, signBulkLicenseDeal as signBLD, quoteBulkLicenseDeal as quoteBLD, signFranchiseBulkLicense as signFBL, quoteFranchiseBulkLicense as quoteFBL, proposeFranchiseTrade as propFr, acceptFranchiseOffer as accFr, counterFranchiseOffer as cntFr, rejectFranchiseOffer as rejFr, quoteFranchiseValue as qFr, proposeBulkCatalogLicense as propBC, acceptBulkCatalogOffer as accBC, counterBulkCatalogOffer as cntBC, rejectBulkCatalogOffer as rejBC, quoteBulkCatalogValue as qBC, quoteFutureReleasesValueB as qFut, quoteFranchiseBulkValueB as qFrBulk, acceptIPOffer as accIP, counterIPOffer as cntIP, rejectIPOffer as rejIP, quoteIPOffer as qIP, createOutboundIPListing as createOL, acceptOutboundBid as accOB, rejectOutboundBid as rejOB, counterOutboundBid as cntOB, LaunchStreamingArgs, HireTalentArgs, LicenseMovieArgs, BulkLicenseDealParams, FranchiseBulkLicenseParams } from './sim';
+import type { CinemaRegion, OwnedCinemaSize } from './types';
 import { FranchiseOfferKind } from './types';
 import { GENRES } from './data';
 
@@ -112,6 +113,11 @@ type Ctx = {
   scheduleMovieInCinemas: (movieId: string, chainIds: string[], targetWeek: number, targetYear: number) => { error?: string };
   unscheduleMovieFromCinemas: (movieId: string) => void;
   bulkLicenseMoviesToService: (serviceId: string, movieIds: string[], yearsLicensed: 1 | 3 | 5 | 10) => { licensed: number; totalFee: number; failed: string[] };
+  // V30 — Player-owned cinemas
+  buildOwnedCinemas: (plan: { region: CinemaRegion; size: OwnedCinemaSize; count: number }[]) => { built: number; totalCostM: number; error?: string };
+  scheduleMoviesInOwnedCinemas: (movieIds: string[], cinemaIds: string[], fromWeek: number, fromYear: number, weeksToShow?: number) => { scheduled: number; failed: string[] };
+  unscheduleOwnedCinemaRun: (cinemaId: string, runId: string) => void;
+  demolishOwnedCinema: (cinemaId: string) => { refundM: number };
   acceptOffer: (offerId: string) => { error?: string };
   counterOffer: (offerId: string, counterFeeM: number) => { error?: string };
   rejectOffer: (offerId: string) => { error?: string };
@@ -448,6 +454,30 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         const r = bulkLicMov(state, serviceId, movieIds, yearsLicensed);
         setStateInner(r.state); persist(r.state);
         return { licensed: r.licensed, totalFee: r.totalFee, failed: r.failed };
+      },
+      // V30 — Player-owned cinemas
+      buildOwnedCinemas: (plan) => {
+        const state = stateRef.current; if (!state) return { built: 0, totalCostM: 0, error: 'No game.' };
+        const r = buildOwnCin(state, plan);
+        if (!r.error) { setStateInner(r.state); persist(r.state); }
+        return { built: r.built, totalCostM: r.totalCostM, error: r.error };
+      },
+      scheduleMoviesInOwnedCinemas: (movieIds, cinemaIds, fromWeek, fromYear, weeksToShow) => {
+        const state = stateRef.current; if (!state) return { scheduled: 0, failed: [] };
+        const r = schedOwnCin(state, movieIds, cinemaIds, fromWeek, fromYear, weeksToShow);
+        setStateInner(r.state); persist(r.state);
+        return { scheduled: r.scheduled, failed: r.failed };
+      },
+      unscheduleOwnedCinemaRun: (cinemaId, runId) => {
+        const state = stateRef.current; if (!state) return;
+        const r = unschedOwnCinRun(state, cinemaId, runId);
+        setStateInner(r.state); persist(r.state);
+      },
+      demolishOwnedCinema: (cinemaId) => {
+        const state = stateRef.current; if (!state) return { refundM: 0 };
+        const r = demolishOwnCin(state, cinemaId);
+        setStateInner(r.state); persist(r.state);
+        return { refundM: r.refundM };
       },
       acceptOffer: (offerId: string) => {
         const state = stateRef.current; if (!state) return { error: 'No game.' };

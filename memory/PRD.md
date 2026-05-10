@@ -78,8 +78,22 @@
   - >160% → walks immediately.
 - `signCinemaDeal`: counter math anchored to mid-range fair (50% of band, was 40%); "years" auto-reduced when player aggression > 0.65.
 
-### UI Fix — Franchise Awards Stat
-- Wrapped 5 stat tiles (POP / FILMS / AWARDS / CAREER BO / INVESTED) in horizontal `ScrollView` so they no longer clip off-screen on small mobile viewports.
+### V30 PLAYER-OWNED CINEMAS (May 10 — same-day follow-up)
+After user clarification, added a **completely separate mechanic** distinct from chain-deals:
+- **Bulk-build owned cinemas** (cinemas tab → "My Cinemas") — keyboard input per region × size grid (Small / Medium / Large / Mega), shows total cost vs cash, single "BUILD" CTA constructs all in one transaction.
+- 4 sizes (`OWNED_CINEMA_SPECS` in sim.ts):
+  - Small (2 screens): $20M build, $0.5M/wk opex
+  - Medium (6 screens): $50M build, $1.2M/wk opex
+  - Large (12 screens): $100M build, $2.5M/wk opex
+  - Mega (20 screens): $180M build, $4.5M/wk opex
+- Auto-generated names per region (`Liberty Multiplex 73`, `Nordic Megaplex 96`, `Sakura Imperial 12`, …).
+- **Bulk-schedule movies into owned cinemas** — multi-select movies × multi-select cinemas → one start week → auto-runs each scheduled film for N weeks; release-window guard enforced.
+- **Weekly tick** (`tickOwnedCinemas`): deducts opex, advances current runs, auto-starts due scheduled runs, accrues 100% of cinema-side share to player cash.
+- **Demolish** (bulldozer icon): refunds 30% of build cost.
+- Tab badge shows total owned-cinema count.
+
+### V30 Marketing Tile on Dashboard
+Direct shortcut from dashboard → most recently created in-production movie's marketing page (with sublabel showing "{N} in production · {N} on auto"). Marketing page itself unchanged — full channel allocator + Manager toggle preserved.
 
 ## Files Modified
 - `/app/frontend/src/game/types.ts` — Added `marketingAuto?: boolean` on Movie; `CinemaProposal`, `CinemaSchedule`; `cinemaProposals?[]`, `cinemaCalendar?[]` on GameState.

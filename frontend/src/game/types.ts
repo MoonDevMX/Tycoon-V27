@@ -282,6 +282,29 @@ export interface GameState {
   cinemaProposals?: CinemaProposal[];
   // V30 — Cinema release-window calendar items (player schedules movies into specific cinema chains/weeks)
   cinemaCalendar?: CinemaSchedule[];
+  // V30 — Player-owned cinemas (built & operated directly; 100% cinema-share)
+  ownedCinemas?: OwnedCinema[];
+}
+
+// V30 — Player-built cinema sizes (screens, costs, opex)
+export type OwnedCinemaSize = 'small' | 'medium' | 'large' | 'mega';
+
+export interface OwnedCinema {
+  id: string;
+  name: string;
+  region: CinemaRegion;
+  size: OwnedCinemaSize;
+  screens: number;
+  buildCost: number;       // $M paid at build
+  weeklyOpex: number;      // $M deducted weekly
+  builtWeek: number;
+  builtYear: number;
+  // Currently playing player movie (auto-assigned at release if scheduled).
+  currentMovieId?: string;
+  currentRunWeeks?: number;
+  // Future or current scheduled runs of player movies in THIS cinema.
+  // weeksToShow defaults to 4–8.
+  scheduledReleases?: { id: string; movieId: string; fromWeek: number; fromYear: number; weeksToShow: number }[];
 }
 
 // V30 — Cinema Manager proposal (negotiated by AI agent on player's behalf)

@@ -114,6 +114,23 @@ export default function Dashboard() {
             iconColor={T.pink}
             testID="talent-btn"
           />
+          <GreyButton
+            label="Marketing"
+            sublabel={(() => {
+              const inProd = state.movies.filter(m => m.status === 'production' && m.studioId === player.id);
+              const auto = inProd.filter(m => (m as any).marketingAuto).length;
+              return `${inProd.length} in production · ${auto} on auto`;
+            })()}
+            onPress={() => {
+              const inProd = state.movies.filter(m => m.status === 'production' && m.studioId === player.id);
+              if (inProd.length === 0) { return router.push('/current-movies'); }
+              // Jump to the most recently created in-production movie's marketing page
+              router.push(`/marketing/${inProd[inProd.length - 1].id}` as any);
+            }}
+            icon="bullhorn-variant"
+            iconColor={T.yellow}
+            testID="marketing-btn"
+          />
         </View>
 
         <SectionHeader title="My Studio" />
