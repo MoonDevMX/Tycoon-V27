@@ -263,6 +263,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     const state = stateRef.current; if (!state) return { error: 'No game.' };
     const r = addToStream(state, serviceId, movieId, tierIds);
     if (!r.error) {
+      stateRef.current = r.state;   // sync update so tight loops (quick-bulk-add) see latest state
       setStateInner(r.state);
       persist(r.state);
     }

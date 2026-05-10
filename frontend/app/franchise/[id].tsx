@@ -12,7 +12,7 @@ import { uiAlert } from '../../src/ui/ui-alert';
 export default function FranchiseDetail() {
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { state, proposeFranchiseTrade, acceptFranchiseOffer, counterFranchiseOffer, rejectFranchiseOffer, quoteFranchiseValue, quoteFranchiseBulkLicense, proposeBulkCatalogLicense, acceptBulkCatalogOffer, counterBulkCatalogOffer, rejectBulkCatalogOffer, quoteFranchiseBulkValueB } = useGame();
+  const { state, proposeFranchiseTrade, acceptFranchiseOffer, counterFranchiseOffer, rejectFranchiseOffer, quoteFranchiseValue, quoteFranchiseBulkLicense, proposeBulkCatalogLicense, acceptBulkCatalogOffer, counterBulkCatalogOffer, rejectBulkCatalogOffer, quoteFranchiseBulkValueB, addMovieToStreaming } = useGame();
   const [tradeOpen, setTradeOpen] = useState(false);
   const [activeTradeId, setActiveTradeId] = useState<string | null>(null);
   const [bulkOpen, setBulkOpen] = useState(false);
@@ -20,6 +20,10 @@ export default function FranchiseDetail() {
   const [bulkYears, setBulkYears] = useState('5');
   const [activeFranchiseBulkId, setActiveFranchiseBulkId] = useState<string | null>(null);
   const [bulkTierIds, setBulkTierIds] = useState<string[]>([]);
+  // Round 7: Add Franchise to My Streaming (own franchise)
+  const [streamAddOpen, setStreamAddOpen] = useState(false);
+  const [streamAddSvcId, setStreamAddSvcId] = useState<string | null>(null);
+  const [streamAddTierIds, setStreamAddTierIds] = useState<string[]>([]);
   if (!state) return null;
   const franchise = state.franchises.find(f => f.id === id);
   if (!franchise) return <View><Text>Not found</Text></View>;
@@ -107,6 +111,37 @@ export default function FranchiseDetail() {
             );
           })}
         </View>
+
+        {/* Round 7: Owned franchise — Add to my streaming + Offer to license */}
+        {own && (
+          <>
+            <SectionHeader title="Streaming Plays" />
+            <View style={s.actionsRow}>
+              <TouchableOpacity
+                style={[s.actionBtn, { backgroundColor: T.cyan }]}
+                onPress={() => {
+                  const myServices = (state.streamingServices || []).filter(sv => sv.studioId === state.player.id);
+                  if (myServices.length === 0) { uiAlert('No service', 'Launch your own streaming service first.'); return; }
+                  setStreamAddSvcId(myServices[0].id);
+                  setStreamAddTierIds(myServices[0].tiers.map(t => t.id));
+                  setStreamAddOpen(true);
+                }}
+                testID="franchise-add-streaming-btn"
+              >
+                <MaterialCommunityIcons name="play-circle" size={18} color={T.cardDark} />
+                <Text style={s.actionTxt}>Add Franchise to My Streaming</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[s.actionBtn, { backgroundColor: T.magenta }]}
+                onPress={() => router.push({ pathname: '/external-ip', params: { listFranchiseId: franchise.id, category: 'streaming', openList: '1' } } as any)}
+                testID="franchise-offer-license-btn"
+              >
+                <MaterialCommunityIcons name="cash-multiple" size={18} color={T.cardDark} />
+                <Text style={s.actionTxt}>Offer to License (Streaming)</Text>
+              </TouchableOpacity>
+            </View>
+          </>
+        )}
 
         {(crossoverMovies.length > 0 || involvedFranchises.length > 0) ? (
           <>
@@ -223,7 +258,7 @@ export default function FranchiseDetail() {
           const allBids = (state.outboundIPBids || []).filter(b => myListings.some(l => l.id === b.listingId));
           const acceptedBids = allBids.filter(b => b.status === 'accepted');
           const CAT_LABEL: Record<string, string> = { book: 'Book', video_game: 'Video Game', toy: 'Toy', sports: 'Sports', comic: 'Comic', music: 'Music' };
-          const CAT_ICON: Record<string, string> = { book: 'book-open-page-variant', video_game: 'gamepad-variant', toy: 'teddy-bear', sports: 'basketball', comic: 'star-shooting', music: 'music' };
+          const CAT_ICON: Record<string, string> = { book: 'book-open-page-variant', video_game: 'gamepad-variant', toy: 'teddy-bear', sports: 'basketball', comic: 'star-shooting', music: 'music', streaming: 'play-circle' };
           if (myListings.length === 0) return null;
           return (
             <>
@@ -438,6 +473,107 @@ export default function FranchiseDetail() {
           />
         );
       })()}
+
+      {/* Round 7: Add Franchise to My Streaming modal */}
+      <Modal visible={streamAddOpen} transparent animationType="slide" onRequestClose={() => setStreamAddOpen(false)}>
+        {(() => {
+          const myServices = (state.streamingServices || []).filter(sv => sv.studioId === state.player.id);
+          const svc = myServices.find(sv => sv.id === streamAddSvcId);
+          const tiersByPrice = svc ? [...svc.tiers].sort((a, b) => a.price - b.price) : [];
+          const allTiers = !svc || streamAddTierIds.length === 0 || streamAddTierIds.length >= svc.tiers.length;
+          const releasedFranchiseFilms = movies.filter(m => m.status === 'released');
+          const alreadyOnSvc = svc ? releasedFranchiseFilms.filter(m => svc.catalogMovieIds.includes(m.id)).length : 0;
+          const willAdd = svc ? releasedFranchiseFilms.filter(m => !svc.catalogMovieIds.includes(m.id)).length : 0;
+          return (
+            <View style={fs.modalBg}>
+              <SafeAreaView edges={['top']} style={{ width: '100%' }}>
+                <View style={[fs.modalCard, { maxHeight: '88%' }]}>
+                  <ScrollView contentContainerStyle={{ paddingBottom: 12 }} keyboardShouldPersistTaps="handled">
+                    <Text style={fs.modalTitle}>Add {franchise.name} to my streaming</Text>
+                    <Text style={fs.modalSub}>Adds every released film of this franchise to the chosen service in the picked tiers.</Text>
+
+                    <Text style={fs.fieldLbl}>SERVICE</Text>
+                    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 6 }}>
+                      {myServices.map(sv => (
+                        <TouchableOpacity key={sv.id} style={[fs.chip, streamAddSvcId === sv.id && { backgroundColor: T.cyan, borderColor: T.cyan }]}
+                          onPress={() => { setStreamAddSvcId(sv.id); setStreamAddTierIds(sv.tiers.map(t => t.id)); }}
+                          testID={`stream-add-svc-${sv.id}`}>
+                          <Text style={[fs.chipTxt, streamAddSvcId === sv.id && { color: T.cardDark }]}>{sv.name}</Text>
+                        </TouchableOpacity>
+                      ))}
+                    </ScrollView>
+
+                    {svc ? (
+                      <>
+                        <Text style={fs.fieldLbl}>TIER HIERARCHY</Text>
+                        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
+                          <TouchableOpacity style={[fs.chip, allTiers && { backgroundColor: T.cyan, borderColor: T.cyan }]}
+                            onPress={() => setStreamAddTierIds(svc.tiers.map(t => t.id))} testID="stream-add-tier-all">
+                            <Text style={[fs.chipTxt, allTiers && { color: T.cardDark }]}>All Tiers</Text>
+                          </TouchableOpacity>
+                          {tiersByPrice.map((t, idx) => {
+                            if (idx === 0) return null;
+                            const ladder = tiersByPrice.slice(idx).map(x => x.id);
+                            const isLadder = !allTiers && ladder.length === streamAddTierIds.length && ladder.every(id => streamAddTierIds.includes(id));
+                            return (
+                              <TouchableOpacity key={`stream-add-ladder-${t.id}`}
+                                style={[fs.chip, isLadder && { backgroundColor: T.yellow, borderColor: T.yellow }]}
+                                onPress={() => setStreamAddTierIds(ladder)} testID={`stream-add-ladder-${t.id}`}>
+                                <Text style={[fs.chipTxt, isLadder && { color: T.cardDark }]}>{t.name}+</Text>
+                              </TouchableOpacity>
+                            );
+                          })}
+                        </View>
+                        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
+                          {svc.tiers.map(t => {
+                            const active = streamAddTierIds.includes(t.id);
+                            return (
+                              <TouchableOpacity key={t.id}
+                                style={[fs.chip, active && { backgroundColor: T.green, borderColor: T.green }]}
+                                onPress={() => setStreamAddTierIds(prev => prev.includes(t.id) ? prev.filter(x => x !== t.id) : [...prev, t.id])}
+                                testID={`stream-add-tier-${t.id}`}>
+                                <Text style={[fs.chipTxt, active && { color: T.cardDark }]}>{t.name}</Text>
+                              </TouchableOpacity>
+                            );
+                          })}
+                        </View>
+                      </>
+                    ) : null}
+
+                    <View style={[fs.quoteBox, { marginTop: 12 }]}>
+                      <Text style={fs.quoteLbl}>WILL ADD</Text>
+                      <Text style={fs.quoteVal}>{willAdd} film{willAdd === 1 ? '' : 's'}</Text>
+                      <Text style={fs.quoteSub}>{alreadyOnSvc} already on this service · {releasedFranchiseFilms.length} total released</Text>
+                    </View>
+
+                    <TouchableOpacity
+                      style={fs.signBtn}
+                      onPress={() => {
+                        if (!svc) return;
+                        const effective = allTiers ? svc.tiers.map(t => t.id) : streamAddTierIds;
+                        let added = 0;
+                        for (const m of releasedFranchiseFilms) {
+                          const r = addMovieToStreaming(svc.id, m.id, effective);
+                          if (!r.error) added++;
+                        }
+                        setStreamAddOpen(false);
+                        uiAlert('Added ✓', `Added ${added} ${franchise.name} film${added === 1 ? '' : 's'} to ${svc.name}.`);
+                      }}
+                      testID="stream-add-confirm"
+                    >
+                      <MaterialCommunityIcons name="play-circle" size={18} color={T.cardDark} />
+                      <Text style={fs.signTxt}>ADD TO MY STREAMING</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity style={fs.cancelBtn} onPress={() => setStreamAddOpen(false)}>
+                      <Text style={fs.cancelTxt}>Cancel</Text>
+                    </TouchableOpacity>
+                  </ScrollView>
+                </View>
+              </SafeAreaView>
+            </View>
+          );
+        })()}
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -465,6 +601,9 @@ const s = StyleSheet.create({
   ipHistSub: { color: T.textDim, fontSize: 10 },
   ipHistTag: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6 },
   ipHistTagTxt: { color: T.cardDark, fontWeight: '900', fontSize: 9, letterSpacing: 0.5 },
+  actionsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, padding: 12 },
+  actionBtn: { flex: 1, minWidth: '45%', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 12, paddingHorizontal: 10, borderRadius: 10 },
+  actionTxt: { color: T.cardDark, fontWeight: '900', fontSize: 12, letterSpacing: 0.5 },
 });
 
 const fs = StyleSheet.create({

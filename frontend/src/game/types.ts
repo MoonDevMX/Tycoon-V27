@@ -352,7 +352,7 @@ export interface BulkCatalogOffer extends BaseTradeOffer {
 }
 
 // ---------------- EXTERNAL IP LICENSING ----------------
-export type IPCategory = 'book' | 'video_game' | 'toy' | 'sports' | 'comic' | 'music';
+export type IPCategory = 'book' | 'video_game' | 'toy' | 'sports' | 'comic' | 'music' | 'streaming';
 
 export interface ExternalLicensor {
   id: string;

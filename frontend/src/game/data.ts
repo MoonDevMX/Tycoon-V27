@@ -598,6 +598,7 @@ const IP_NAME_POOL: Record<import('./types').IPCategory, string[]> = {
   sports:      ['Global Football League', 'Continental Basketball', 'Velocity Cup', 'The Iron Run', 'World Cricket Series'],
   comic:       ['Quantum Dawn', 'Crimson Strike', 'Nightowl', 'The Aether Five', 'Lunar Sentinel'],
   music:       ['The Vermillion Tour', 'Echoes of August', 'Sapphire Choir', 'The Last Encore'],
+  streaming:   [], // outbound-only — never seeded as inbound IP
 };
 export function seedExternalLicensors(): { licensors: import('./types').ExternalLicensor[]; ips: import('./types').ExternalIP[] } {
   const licensors: import('./types').ExternalLicensor[] = LICENSOR_TEMPLATES.map(t => ({

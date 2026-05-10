@@ -1,7 +1,7 @@
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Modal, TextInput } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useRouter, useLocalSearchParams } from 'expo-router';
+import { useState, useEffect } from 'react';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useGame } from '../src/game/state';
 import { T } from '../src/ui/theme';
@@ -10,14 +10,15 @@ import { uiAlert } from '../src/ui/ui-alert';
 import { IPCategory } from '../src/game/types';
 
 const CAT_LABEL: Record<IPCategory, string> = {
-  book: 'Book', video_game: 'Video Game', toy: 'Toy', sports: 'Sports', comic: 'Comic', music: 'Music',
+  book: 'Book', video_game: 'Video Game', toy: 'Toy', sports: 'Sports', comic: 'Comic', music: 'Music', streaming: 'Streaming',
 };
 const CAT_ICON: Record<IPCategory, string> = {
-  book: 'book-open-variant', video_game: 'gamepad-variant', toy: 'teddy-bear', sports: 'basketball', comic: 'book-multiple', music: 'music-circle',
+  book: 'book-open-variant', video_game: 'gamepad-variant', toy: 'teddy-bear', sports: 'basketball', comic: 'book-multiple', music: 'music-circle', streaming: 'play-circle',
 };
 
 export default function ExternalIPPage() {
   const router = useRouter();
+  const params = useLocalSearchParams<{ listFranchiseId?: string; category?: string; openList?: string }>();
   const { state, acceptIPOffer, counterIPOffer, rejectIPOffer, createOutboundIPListing, acceptOutboundBid, rejectOutboundBid, counterOutboundBid } = useGame();
   const [tab, setTab] = useState<'inbound' | 'outbound' | 'mine'>('inbound');
   const [counterId, setCounterId] = useState<string | null>(null);
@@ -34,6 +35,20 @@ export default function ExternalIPPage() {
   const [bcYears, setBcYears] = useState('');
 
   if (!state) return null;
+
+  // Auto-open the "create listing" modal when arriving with ?openList=1 (e.g., from franchise page).
+  useEffect(() => {
+    if (params.openList && !listOpen) {
+      setListOpen(true);
+      setTab('outbound');
+      if (params.listFranchiseId) setListFranchiseId(params.listFranchiseId as string);
+      if (params.category) {
+        const c = params.category as IPCategory;
+        if (['book', 'video_game', 'toy', 'sports', 'comic', 'music', 'streaming'].includes(c)) setListCategory(c);
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [params.openList, params.listFranchiseId, params.category]);
 
   const inbound = (state.externalIPOffers || []).filter(o => o.status === 'pending');
   const myLicenses = (state.ownedIPLicenses || []).filter(l => l.studioId === state.player.id);
@@ -136,10 +151,12 @@ export default function ExternalIPPage() {
                 const list = myListings.find(l => l.id === b.listingId);
                 const fr = list?.sourceFranchiseId ? state.franchises.find(f => f.id === list.sourceFranchiseId) : null;
                 const lic = state.externalLicensors?.find(l => l.id === b.licensorId);
+                const rivalBidder = state.rivals.find(r => r.id === b.licensorId);
+                const bidderName = lic?.name || rivalBidder?.name || 'Buyer';
                 return (
                   <View key={b.id} style={s.card}>
                     <Text style={s.cardTitle}>{fr?.name || 'Listing'} → {CAT_LABEL[list!.category]}</Text>
-                    <Text style={s.cardSub}>{lic?.name}</Text>
+                    <Text style={s.cardSub}>{bidderName}</Text>
                     <View style={s.terms}>
                       <Text style={s.term}>Upfront: <Text style={s.termVal}>${b.feeM.toFixed(1)}M</Text></Text>
                       <Text style={s.term}>Royalty: <Text style={s.termVal}>{b.royaltyPercent}%</Text></Text>
@@ -329,7 +346,7 @@ export default function ExternalIPPage() {
             </ScrollView>
             <Text style={s.fieldLbl}>SPIN-OFF CATEGORY</Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 6 }}>
-              {(['book', 'video_game', 'toy', 'sports', 'comic', 'music'] as IPCategory[]).map(c => (
+              {(['book', 'video_game', 'toy', 'sports', 'comic', 'music', 'streaming'] as IPCategory[]).map(c => (
                 <TouchableOpacity key={c} style={[s.chip, listCategory === c && { backgroundColor: T.cyan, borderColor: T.cyan }]} onPress={() => setListCategory(c)} testID={`list-cat-${c}`}>
                   <Text style={[s.chipTxt, listCategory === c && { color: T.cardDark }]}>{CAT_LABEL[c]}</Text>
                 </TouchableOpacity>

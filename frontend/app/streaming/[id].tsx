@@ -2,7 +2,7 @@ import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, Alert,
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { useMemo, useState } from 'react';
+import { useMemo, useState, useEffect } from 'react';
 import { useGame } from '../../src/game/state';
 import { T } from '../../src/ui/theme';
 import { TopBar, NeonStat, SectionHeader } from '../../src/ui/components';
@@ -29,7 +29,9 @@ function fmtSubs(n: number): string {
 
 export default function StreamingDetail() {
   const router = useRouter();
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const params = useLocalSearchParams<{ id: string; licenseMovieId?: string }>();
+  const id = params.id;
+  const incomingLicenseMovieId = typeof params.licenseMovieId === 'string' ? params.licenseMovieId : undefined;
   const { state, updateStreamingService, deleteStreamingService, addMovieToStreaming, setMovieTierAccess, setLicensedMovieTierAccess, removeMovieFromStreaming, licenseMovieToStreaming, negotiateMovieLicense, renewLicense } = useGame();
   const [editingService, setEditingService] = useState(false);
   const [draftName, setDraftName] = useState('');
@@ -53,10 +55,21 @@ export default function StreamingDetail() {
   const [editTierIds, setEditTierIds] = useState<string[]>([]);
   const [editLicTierMovieId, setEditLicTierMovieId] = useState<string | null>(null);
   const [editLicTierIds, setEditLicTierIds] = useState<string[]>([]);
+  const [bulkAddTierIds, setBulkAddTierIds] = useState<string[]>([]);   // tier hierarchy preset for quick-add
 
   const svc = useMemo(() => state ? (state.streamingServices || []).find(s => s.id === id) : null, [state, id]);
   const studio = useMemo(() => state && svc ? [state.player, ...state.rivals].find(st => st.id === svc.studioId) : null, [state, svc]);
   const isMine = !!state && !!svc && svc.studioId === state.player.id;
+
+  // Auto-open the license-negotiation modal when arriving with ?licenseMovieId=…  (e.g., from Bid Wars panel)
+  useEffect(() => {
+    if (!incomingLicenseMovieId || !svc || !isMine) return;
+    if (licenseMovieId === incomingLicenseMovieId) return;
+    setLicenseMovieId(incomingLicenseMovieId);
+    setLicenseYears(3);
+    setLicenseTierIds(svc.tiers.map(t => t.id));
+    setShowLicensePicker(true);
+  }, [incomingLicenseMovieId, svc, isMine]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const catalogMovies = useMemo(() => {
     if (!state || !svc) return [];
@@ -277,76 +290,110 @@ export default function StreamingDetail() {
         )}
         {showAddCatalog && playerOwnUnstreamedReleased.length > 0 && (
           <View style={s.quickAddBar} testID="quick-add-bar">
-            <Text style={s.quickAddLbl}>QUICK ADD (all to all tiers):</Text>
-            <View style={s.quickAddRow}>
-              <TouchableOpacity
-                style={[s.quickAddChip, { backgroundColor: T.green, borderColor: T.green }]}
-                onPress={() => {
-                  let added = 0;
-                  for (const mv of playerOwnUnstreamedReleased) {
-                    const r = addMovieToStreaming(svc.id, mv.id, svc.tiers.map(t => t.id));
-                    if (!r.error) added++;
-                  }
-                  notify('Bulk Add ✓', `Added ${added} of ${playerOwnUnstreamedReleased.length} titles to all tiers.`);
-                  setShowAddCatalog(false);
-                }}
-                testID="quick-add-all"
-              >
-                <Text style={[s.quickAddChipTxt, { color: T.cardDark }]}>+ ALL ({playerOwnUnstreamedReleased.length})</Text>
-              </TouchableOpacity>
-              {/* By Year groups */}
-              {(() => {
-                const byYear: Record<number, number> = {};
-                for (const mv of playerOwnUnstreamedReleased) byYear[mv.releaseYear] = (byYear[mv.releaseYear] || 0) + 1;
-                const years = Object.keys(byYear).map(y => +y).sort((a, b) => b - a).slice(0, 4);
-                return years.map(y => (
-                  <TouchableOpacity
-                    key={`y-${y}`}
-                    style={s.quickAddChip}
-                    onPress={() => {
-                      let added = 0;
-                      for (const mv of playerOwnUnstreamedReleased.filter(m => m.releaseYear === y)) {
-                        const r = addMovieToStreaming(svc.id, mv.id, svc.tiers.map(t => t.id));
-                        if (!r.error) added++;
-                      }
-                      notify('Year Add ✓', `Added ${added} titles from Y${y}.`);
-                    }}
-                    testID={`quick-add-year-${y}`}
-                  >
-                    <Text style={s.quickAddChipTxt}>Y{y} ({byYear[y]})</Text>
-                  </TouchableOpacity>
-                ));
-              })()}
-              {/* By Franchise groups */}
-              {(() => {
-                const byFr: Record<string, number> = {};
-                for (const mv of playerOwnUnstreamedReleased) {
-                  if (mv.franchiseId) byFr[mv.franchiseId] = (byFr[mv.franchiseId] || 0) + 1;
-                }
-                const top = Object.entries(byFr).filter(([, c]) => c >= 2).sort((a, b) => b[1] - a[1]).slice(0, 3);
-                return top.map(([fid, count]) => {
-                  const fr = state.franchises.find(f => f.id === fid);
-                  if (!fr) return null;
-                  return (
+            {(() => {
+              const effectiveTierIds = bulkAddTierIds.length === 0 ? svc.tiers.map(t => t.id) : bulkAddTierIds;
+              const tiersByPrice = [...svc.tiers].sort((a, b) => a.price - b.price);
+              const allActive = bulkAddTierIds.length === 0 || bulkAddTierIds.length >= svc.tiers.length;
+              return (
+                <>
+                  <Text style={s.quickAddLbl}>TIER HIERARCHY (where to add):</Text>
+                  <View style={[s.quickAddRow, { marginBottom: 6 }]}>
                     <TouchableOpacity
-                      key={`fr-${fid}`}
-                      style={[s.quickAddChip, { borderColor: T.magenta }]}
+                      style={[s.quickAddChip, allActive && { backgroundColor: T.cyan, borderColor: T.cyan }]}
+                      onPress={() => setBulkAddTierIds([])}
+                      testID="quick-add-tier-all"
+                    >
+                      <Text style={[s.quickAddChipTxt, allActive && { color: T.cardDark }]}>All Tiers</Text>
+                    </TouchableOpacity>
+                    {tiersByPrice.map((t, idx) => {
+                      if (idx === 0) return null;
+                      const ladder = tiersByPrice.slice(idx).map(x => x.id);
+                      const isLadder = ladder.length === bulkAddTierIds.length && ladder.every(id => bulkAddTierIds.includes(id));
+                      return (
+                        <TouchableOpacity
+                          key={`tier-ladder-${t.id}`}
+                          style={[s.quickAddChip, isLadder && { backgroundColor: T.yellow, borderColor: T.yellow }]}
+                          onPress={() => setBulkAddTierIds(ladder)}
+                          testID={`quick-add-tier-ladder-${t.id}`}
+                        >
+                          <Text style={[s.quickAddChipTxt, isLadder && { color: T.cardDark }]}>{t.name}+</Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                  <Text style={s.quickAddLbl}>QUICK ADD ({allActive ? 'all tiers' : `${effectiveTierIds.length} tier${effectiveTierIds.length > 1 ? 's' : ''}`}):</Text>
+                  <View style={s.quickAddRow}>
+                    <TouchableOpacity
+                      style={[s.quickAddChip, { backgroundColor: T.green, borderColor: T.green }]}
                       onPress={() => {
                         let added = 0;
-                        for (const mv of playerOwnUnstreamedReleased.filter(m => m.franchiseId === fid)) {
-                          const r = addMovieToStreaming(svc.id, mv.id, svc.tiers.map(t => t.id));
+                        for (const mv of playerOwnUnstreamedReleased) {
+                          const r = addMovieToStreaming(svc.id, mv.id, effectiveTierIds);
                           if (!r.error) added++;
                         }
-                        notify('Franchise Add ✓', `Added ${added} ${fr.name} titles.`);
+                        notify('Bulk Add ✓', `Added ${added}/${playerOwnUnstreamedReleased.length} titles to ${allActive ? 'all tiers' : `${effectiveTierIds.length} tier${effectiveTierIds.length > 1 ? 's' : ''}`}.`);
+                        setShowAddCatalog(false);
                       }}
-                      testID={`quick-add-fr-${fid}`}
+                      testID="quick-add-all"
                     >
-                      <Text style={[s.quickAddChipTxt, { color: T.magenta }]}>{fr.name.slice(0, 14)} ({count})</Text>
+                      <Text style={[s.quickAddChipTxt, { color: T.cardDark }]}>+ ALL ({playerOwnUnstreamedReleased.length})</Text>
                     </TouchableOpacity>
-                  );
-                });
-              })()}
-            </View>
+                    {/* By Year groups */}
+                    {(() => {
+                      const byYear: Record<number, number> = {};
+                      for (const mv of playerOwnUnstreamedReleased) byYear[mv.releaseYear] = (byYear[mv.releaseYear] || 0) + 1;
+                      const years = Object.keys(byYear).map(y => +y).sort((a, b) => b - a).slice(0, 4);
+                      return years.map(y => (
+                        <TouchableOpacity
+                          key={`y-${y}`}
+                          style={s.quickAddChip}
+                          onPress={() => {
+                            let added = 0;
+                            for (const mv of playerOwnUnstreamedReleased.filter(m => m.releaseYear === y)) {
+                              const r = addMovieToStreaming(svc.id, mv.id, effectiveTierIds);
+                              if (!r.error) added++;
+                            }
+                            notify('Year Add ✓', `Added ${added} titles from Y${y}.`);
+                          }}
+                          testID={`quick-add-year-${y}`}
+                        >
+                          <Text style={s.quickAddChipTxt}>Y{y} ({byYear[y]})</Text>
+                        </TouchableOpacity>
+                      ));
+                    })()}
+                    {/* By Franchise groups */}
+                    {(() => {
+                      const byFr: Record<string, number> = {};
+                      for (const mv of playerOwnUnstreamedReleased) {
+                        if (mv.franchiseId) byFr[mv.franchiseId] = (byFr[mv.franchiseId] || 0) + 1;
+                      }
+                      const top = Object.entries(byFr).filter(([, c]) => c >= 2).sort((a, b) => b[1] - a[1]).slice(0, 3);
+                      return top.map(([fid, count]) => {
+                        const fr = state.franchises.find(f => f.id === fid);
+                        if (!fr) return null;
+                        return (
+                          <TouchableOpacity
+                            key={`fr-${fid}`}
+                            style={[s.quickAddChip, { borderColor: T.magenta }]}
+                            onPress={() => {
+                              let added = 0;
+                              for (const mv of playerOwnUnstreamedReleased.filter(m => m.franchiseId === fid)) {
+                                const r = addMovieToStreaming(svc.id, mv.id, effectiveTierIds);
+                                if (!r.error) added++;
+                              }
+                              notify('Franchise Add ✓', `Added ${added} ${fr.name} titles.`);
+                            }}
+                            testID={`quick-add-fr-${fid}`}
+                          >
+                            <Text style={[s.quickAddChipTxt, { color: T.magenta }]}>{fr.name.slice(0, 14)} ({count})</Text>
+                          </TouchableOpacity>
+                        );
+                      });
+                    })()}
+                  </View>
+                </>
+              );
+            })()}
           </View>
         )}
         {showAddCatalog && playerOwnUnstreamedReleased.map(m => (

@@ -1,65 +1,45 @@
-# Cinema Tycoon — Round 5 (Owned Cinemas + UI Tone-Down)
+# Cinema Tycoon — Round 7 Bug Fixes (5 items)
 
-## Round 5 Changes
+## Round 7 Fixes
 
-### A. UI Color Pass (theme.ts)
-- Page bg: `#3FB6D9` → `#3590AE` (muted teal — less retina burn).
-- Pure white text `#FFFFFF` → soft white `#E8EEF2` everywhere via `T.text`.
-- Neon accents desaturated by ~25–30%:
-  - cyan `#3CCFE7` → `#2EAFC4`
-  - green `#A6E22E` → `#86B72E`
-  - pink `#E84A8C` → `#C24178`
-  - magenta `#D952C9` → `#A847A0`
-  - yellow `#F4D03F` → `#D4B638`
-  - red, orange similarly toned.
-- All Spanish strings I introduced in Round 4 reverted to English (marketing/index.tsx, create-movie.tsx, rivals.tsx).
+### 1. Bulk quick-add streaming — was adding nothing + no tier hierarchy
+**Root cause**: `stateRef.current` doesn't update synchronously inside React state updates. Tight loops in the quick-add UI (e.g., "+ ALL" or "Y2024 (5)") were reading the same stale state on every iteration → only the LAST `setStateInner` call won, so just 1 movie persisted. **Fix**: `addMovieToStreaming` wrapper in `state.tsx` now writes `stateRef.current = r.state;` synchronously before persist, so loops see the latest state and pile up properly.
 
-### B. OWNED CINEMAS — Phase 1
-**Build & operate cinemas in regions, program movies, set ticket+concession prices, sign rival film deals, weekly revenue.**
+**Plus**: New TIER HIERARCHY chip row above the quick-add buttons (`All Tiers`, `Premium+`, `Ultimate+` ladder presets). Selected tier set is applied to every quick-add button below — so you can bulk-add to specific tiers in one shot.
 
-#### Types (types.ts)
-- `OwnedCinema { id, studioId, name, region, tier, screens, seatsPerScreen, ticketPrice, popcornPrice, drinkPrice, reputation, scheduledMovieIds, licensedMovieIds, weeklyRevenueM, weeklyAttendance, totalRevenueM, upkeepCostPerWeekM, activeRivalDeals[] }`
-- `CinemaTier = 'Boutique' | 'Multiplex' | 'IMAX'`
-- `GameState.ownedCinemas?: OwnedCinema[]`
+### 2. Hybrid release window: added 0w (Day-1)
+The hybrid window picker now offers `Day-1 / 8w / 12w / 16w / 24w`. "Day-1" sends the film to streaming on the same day as theatrical (full hybrid penalty, full sub boost).
 
-#### Data (data.ts)
-- `CINEMA_TIER_CONFIGS` — fixed prefab tiers:
-  - **Boutique**: $5M build, 3×80 seats, $0.04M/wk upkeep, default $14 ticket
-  - **Multiplex**: $28M build, 12×160 seats, $0.28M/wk upkeep, default $12 ticket
-  - **IMAX**: $95M build, 6×280 seats, $0.65M/wk upkeep, default $22 ticket
-- `CINEMA_REGION_DEMAND` — per-region multiplier and price-sensitivity (Asia +20% demand, LatAm/Africa more price-sensitive).
+### 3. Streaming Bid Wars panel was a dead end
+- Was showing only 4 hot titles with "+N more" text (no link). Now toggles **▼ Show all N hot titles** to expand.
+- Was routing to `/streaming/{id}` (catalog browse) on click — didn't open negotiation.
+- **New flow**: click → `router.push({ pathname: '/streaming/[id]', params: { id, licenseMovieId: movieId } })`.
+- Service detail (`/streaming/[id]`) now reads `licenseMovieId` and **auto-opens the license negotiation modal** for that title (with default tiers and 3-year term pre-set). CTA on each row changed from "License →" to "Negotiate →".
 
-#### Sim (sim.ts)
-- `buildOwnedCinema({ name, region, tier })` — deducts cost, adds cinema, news log entry.
-- `setCinemaPrices(id, { ticketPrice, popcornPrice, drinkPrice })` — pricing controls.
-- `programOwnedCinemaMovies(id, scheduledIds[])` — schedule own/licensed films onto screens.
-- `signRivalMovieDeal({ cinemaId, movieId, weeks })` — pay flat per-week fee to license a rival's released film for screening.
-- `simulateOwnedCinemasWeek(state)` runs every `tickWeek`:
-  - Iterates each owned cinema → for each scheduled film: compute attendance from (popularity × recency × price-sensitivity × region-demand × reputation), revenue = attendance × (ticket + 0.5×popcorn + 0.4×drink), subtract upkeep + per-week rival deal fees → add net to player.cash.
-  - Reputation drift: high attendance bumps rep; idle/empty drops rep.
-  - Rival deals expire when term passes; news log entry.
+### 4. Franchise page (own franchise): 2 new buttons under "Streaming Plays"
+- **"Add Franchise to My Streaming"** — opens an inline modal with a service picker, tier-hierarchy chips (All / Tier+ ladder / custom toggles), and a confirm button that bulk-adds every released franchise film to the chosen service in chosen tiers (uses the fixed sync-state path from #1).
+- **"Offer to License (Streaming)"** — routes to `/external-ip?listFranchiseId={id}&category=streaming&openList=1`, which auto-opens the create-listing modal pre-set to streaming + this franchise + the existing exclusivity / sublicensable toggles.
 
-#### UI Screens
-- `/my-cinemas` — list all owned cinemas with summary stats (count, last-week revenue, lifetime). Empty-state CTA. FAB "BUILD NEW CINEMA".
-- `/my-cinemas/build` — choose tier card (Boutique/Multiplex/IMAX with descriptions, costs, seats, upkeep) + region chip + name input. Shows cash check.
-- `/my-cinemas/[id]` — 3-tab detail:
-  - **PROGRAM**: tap films to add/remove from schedule (own films + licensed rivals).
-  - **PRICING**: edit ticket/popcorn/drink with current rates shown; tip about region price-sensitivity.
-  - **RIVAL DEALS**: list active deals + browse rival films to license, modal with week selector + per-week fee quote.
-
-#### State (state.tsx)
-- New context functions: `buildOwnedCinema`, `setCinemaPrices`, `programOwnedCinemaMovies`, `signRivalMovieDeal`.
-
-#### Dashboard
-- New "My Cinemas" GreyButton → `/my-cinemas` with sublabel showing count + last-week revenue.
-
-## Phase 2 (deferred, per user agreement)
-- Ad / event campaigns per cinema (premieres, midnight shows, special showings).
-- Discounts & combos (popcorn + drink bundles).
-- Merch shop with SKUs (T-shirts, posters, collectibles).
-- Regional demand curves (more granular: city level, holiday spikes).
-- Special events (festival nights, anniversary screenings).
+### 5. Outbound IP licensing: streaming category added
+- `IPCategory` extended: `'book' | 'video_game' | 'toy' | 'sports' | 'comic' | 'music' | 'streaming'`.
+- `external-ip.tsx` and `offers.tsx` Cat label/icon maps include streaming with `play-circle` icon.
+- `sim.ts.generateOutboundBid` has a new branch for `category === 'streaming'`: bidders are **rival studios that own a streaming service** (not external licensors). Fee scales with franchise/movie popularity × bidder reputation × exclusivity multiplier. Royalty range narrower (1.5–5.5%).
+- `acceptOutboundBid` and the offers/external-ip UIs fall back to `state.rivals` lookup for the licensorId so streaming bidders display correctly.
+- Bulk modals (rivals.tsx, franchise/[id].tsx) already had tier hierarchy from Round 4 — unchanged here.
 
 ## Validation
-- `tsc --noEmit` → 0 errors.
-- Metro bundler compiles web + native.
+- `tsc --noEmit` → 0 errors
+- Metro bundler: web + native compile
+
+## Files
+- `src/game/types.ts` — IPCategory
+- `src/game/data.ts` — IP_NAME_POOL streaming entry
+- `src/game/sim.ts` — generateOutboundBid streaming branch + acceptOutboundBid bidder fallback
+- `src/game/state.tsx` — addMovieToStreaming sync ref fix
+- `app/streaming.tsx` — Bid Wars expand toggle + correct route
+- `app/streaming/[id].tsx` — auto-open license modal from query param + tier hierarchy chips for quick-add
+- `app/create-movie.tsx` — Day-1 (0w) hybrid option
+- `app/franchise/[id].tsx` — 2 new CTA buttons + streaming bulk-add modal
+- `app/external-ip.tsx` — streaming category chip + auto-open from query params + rival bidder fallback
+- `app/offers.tsx` — rival bidder fallback
+- `memory/PRD.md` — this summary

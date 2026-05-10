@@ -11,10 +11,10 @@ import { uiAlert } from '../src/ui/ui-alert';
 import { LicenseOffer, FranchiseOffer, BulkCatalogOffer, IPCategory } from '../src/game/types';
 
 const CAT_LABEL: Record<IPCategory, string> = {
-  book: 'Book', video_game: 'Video Game', toy: 'Toy', sports: 'Sports', comic: 'Comic', music: 'Music',
+  book: 'Book', video_game: 'Video Game', toy: 'Toy', sports: 'Sports', comic: 'Comic', music: 'Music', streaming: 'Streaming',
 };
 const CAT_ICON: Record<IPCategory, string> = {
-  book: 'book-open-variant', video_game: 'gamepad-variant', toy: 'teddy-bear', sports: 'basketball', comic: 'book-multiple', music: 'music-circle',
+  book: 'book-open-variant', video_game: 'gamepad-variant', toy: 'teddy-bear', sports: 'basketball', comic: 'book-multiple', music: 'music-circle', streaming: 'play-circle',
 };
 
 export default function OffersScreen() {
@@ -190,13 +190,15 @@ export default function OffersScreen() {
             const list = myListings.find(l => l.id === b.listingId);
             const fr = list?.sourceFranchiseId ? state.franchises.find(f => f.id === list.sourceFranchiseId) : null;
             const lic = state.externalLicensors?.find(l => l.id === b.licensorId);
+            const rivalBidder = state.rivals.find(r => r.id === b.licensorId);
+            const bidderName = lic?.name || rivalBidder?.name || 'Buyer';
             return (
               <View key={b.id} style={[s.card, { borderColor: T.green, flexDirection: 'column', alignItems: 'stretch' }]}>
                 <View style={{ flexDirection: 'row', alignItems: 'center' }}>
                   <MaterialCommunityIcons name="cash-fast" size={28} color={T.green} />
                   <View style={{ flex: 1, paddingHorizontal: 10 }}>
                     <Text style={s.title} numberOfLines={1}>{fr?.name || 'Listing'} → {list ? CAT_LABEL[list.category] : '—'}</Text>
-                    <Text style={s.sub}>{lic?.name}</Text>
+                    <Text style={s.sub}>{bidderName}</Text>
                   </View>
                 </View>
                 <View style={s.ipTerms}>

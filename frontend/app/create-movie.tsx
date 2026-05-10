@@ -447,14 +447,14 @@ export default function CreateMovie() {
                         <>
                           <Text style={s.subLabel}>Theatrical Window (weeks before streaming)</Text>
                           <View style={s.btnRow}>
-                            {[8, 12, 16, 24].map(w => {
-                              const active = (draft.streamingWindowWeeks || 12) === w;
+                            {[0, 8, 12, 16, 24].map(w => {
+                              const active = (draft.streamingWindowWeeks ?? 12) === w;
                               return (
                                 <TouchableOpacity key={w}
                                   style={[s.miniBtn, active && { backgroundColor: T.magenta }]}
                                   onPress={() => setDraft({ streamingWindowWeeks: w })}
                                   testID={`hybrid-window-${w}`}>
-                                  <Text style={[s.miniBtnT, active && { color: T.cardDark }]}>{w}w</Text>
+                                  <Text style={[s.miniBtnT, active && { color: T.cardDark }]}>{w === 0 ? 'Day-1' : `${w}w`}</Text>
                                 </TouchableOpacity>
                               );
                             })}

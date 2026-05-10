@@ -2,7 +2,7 @@ import { View, Text, StyleSheet, ScrollView, TouchableOpacity, FlatList } from '
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useGame } from '../src/game/state';
 import { T } from '../src/ui/theme';
 import { TopBar, NeonStat, SectionHeader } from '../src/ui/components';
@@ -17,6 +17,7 @@ export default function StreamingHub() {
   const router = useRouter();
   const { state } = useGame();
 
+  const [showAllBidWars, setShowAllBidWars] = useState(false);
   const playerServices = useMemo(() => state ? (state.streamingServices || []).filter(s => s.studioId === state.player.id) : [], [state]);
   const sortedServices = useMemo(() => {
     if (!state) return [];
@@ -106,13 +107,13 @@ export default function StreamingHub() {
               <Text style={s.bidWarsCount}>{hotLicensableMovies.length} hot title{hotLicensableMovies.length > 1 ? 's' : ''}</Text>
             </View>
             <Text style={s.bidWarsHint}>Rivals' hits (≥$200M BO, 8+ weeks post-release) — license them to your service to win subscribers.</Text>
-            {hotLicensableMovies.slice(0, 4).map(m => {
+            {(showAllBidWars ? hotLicensableMovies : hotLicensableMovies.slice(0, 4)).map(m => {
               const owner = state.rivals.find(r => r.id === m.studioId);
               return (
                 <TouchableOpacity
                   key={m.id}
                   style={s.bidWarsRow}
-                  onPress={() => router.push(`/streaming/${playerServices[0].id}`)}
+                  onPress={() => router.push({ pathname: '/streaming/[id]', params: { id: playerServices[0].id, licenseMovieId: m.id } } as any)}
                   testID={`bid-war-${m.id}`}
                 >
                   <View style={[s.miniLogo, { backgroundColor: m.iconBg }]}>
@@ -122,12 +123,14 @@ export default function StreamingHub() {
                     <Text style={s.bidWarsMovieTitle} numberOfLines={1}>{m.title}</Text>
                     <Text style={s.bidWarsMovieSub} numberOfLines={1}>{owner?.name || 'Rival'} · ${(m.boxOffice * 1000).toFixed(0)}M BO · Critic {m.criticScore}</Text>
                   </View>
-                  <Text style={s.bidWarsCta}>License →</Text>
+                  <Text style={s.bidWarsCta}>Negotiate →</Text>
                 </TouchableOpacity>
               );
             })}
             {hotLicensableMovies.length > 4 ? (
-              <Text style={s.bidWarsMore}>+ {hotLicensableMovies.length - 4} more — open a service to browse all.</Text>
+              <TouchableOpacity onPress={() => setShowAllBidWars(v => !v)} testID="bid-wars-toggle">
+                <Text style={s.bidWarsMore}>{showAllBidWars ? '▲ Show less' : `▼ Show all ${hotLicensableMovies.length} hot titles`}</Text>
+              </TouchableOpacity>
             ) : null}
           </View>
         ) : null}

@@ -3281,6 +3281,37 @@ export function generateOutboundBid(state: GameState): GameState {
   if (!open.length) return state;
   // Pick a random open listing
   const listing = open[randInt(0, open.length - 1)];
+  // Streaming branch: bidders are rival studios that own a streaming service.
+  if (listing.category === 'streaming') {
+    const rivalsWithSvc = state.rivals.filter(r => (state.streamingServices || []).some(svc => svc.studioId === r.id));
+    if (!rivalsWithSvc.length) return state;
+    const bidder = rivalsWithSvc[randInt(0, rivalsWithSvc.length - 1)];
+    let popBase = 50;
+    if (listing.sourceFranchiseId) {
+      const fr = state.franchises.find(f => f.id === listing.sourceFranchiseId);
+      if (fr) popBase = fr.popularity;
+    } else if (listing.sourceMovieId) {
+      const m = state.movies.find(mm => mm.id === listing.sourceMovieId);
+      if (m) popBase = Math.min(95, 30 + Math.min(60, m.boxOffice * 12) + (m.criticScore || 60) * 0.2);
+    }
+    const years = randInt(2, 6);
+    const exclMult = listing.exclusivity ? 1.6 : 1.0;
+    const subMult = listing.sublicensable ? 0.9 : 1.0;
+    // Streaming licensing fee scales differently — based on franchise pop AND rival reputation.
+    const bidderRep = (bidder as any).reputation || 70;
+    const feeM = +((popBase / 100) * 22 * (1 + (years - 1) * 0.20) * (bidderRep / 80) * exclMult * subMult).toFixed(1);
+    const royaltyPercent = +(1.5 + Math.random() * 4).toFixed(1);
+    const bid: import('./types').OutboundIPBid = {
+      id: uid('bid_'),
+      listingId: listing.id,
+      licensorId: bidder.id,
+      feeM, royaltyPercent, years,
+      status: 'pending',
+      createdWeek: state.week, createdYear: state.year,
+    };
+    const news = [{ week: state.week, year: state.year, text: `📥 ${bidder.name} bids on streaming rights — $${feeM.toFixed(1)}M + ${royaltyPercent}% / ${years}y.` }, ...state.newsLog].slice(0, 100);
+    return { ...state, outboundIPBids: [...(state.outboundIPBids || []), bid], newsLog: news };
+  }
   // Find a licensor in the same category
   const matchingLicensors = (state.externalLicensors || []).filter(l => l.category === listing.category);
   if (!matchingLicensors.length) return state;
@@ -3338,7 +3369,9 @@ export function acceptOutboundBid(state: GameState, bidId: string): { state: Gam
   const listings = (state.outboundIPListings || []).map(l => l.id === listing.id ? { ...l, status: 'closed' as const } : l);
   const queue = [...(state.outboundRoyaltyQueue || []), royEntry];
   const licensor = state.externalLicensors!.find(l => l.id === bid.licensorId);
-  const news = [{ week: state.week, year: state.year, text: `✅ Sold ${listing.category} rights to ${licensor?.name} — $${bid.feeM.toFixed(1)}M + ${bid.royaltyPercent}% royalty.` }, ...state.newsLog].slice(0, 100);
+  const rival = state.rivals.find(r => r.id === bid.licensorId);
+  const buyerName = licensor?.name || rival?.name || 'Buyer';
+  const news = [{ week: state.week, year: state.year, text: `✅ Sold ${listing.category} rights to ${buyerName} — $${bid.feeM.toFixed(1)}M + ${bid.royaltyPercent}% royalty.` }, ...state.newsLog].slice(0, 100);
   return { state: { ...state, outboundIPBids: bids, outboundIPListings: listings, outboundRoyaltyQueue: queue, player: updatedPlayer, newsLog: news } };
 }
 
