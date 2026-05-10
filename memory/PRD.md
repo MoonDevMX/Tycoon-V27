@@ -78,7 +78,21 @@
   - >160% → walks immediately.
 - `signCinemaDeal`: counter math anchored to mid-range fair (50% of band, was 40%); "years" auto-reduced when player aggression > 0.65.
 
-### V30 PLAYER-OWNED CINEMAS (May 10 — same-day follow-up)
+### V30 PLAYER-OWNED CINEMAS — Customization Pass (May 10 — second follow-up)
+After user feedback ("everything related to tiers/catalog/hierarchy + own cinemas page customization is downgrade-prone — this is about adding, not deleting"):
+- **Audit complete**: streaming pages (954/180/217 lines) are byte-identical to original V30. Marketing only got the Manager toggle additively. Only `cinemas.tsx` was rewritten; restored the missing `modalHint` text in chain-deal modal ("Higher % = more revenue but harder to sign…").
+- **Owned cinema customization** added on top:
+  - **Rename** any cinema (text input + SAVE)
+  - **Premium Amenities** (3 togglable):
+    - IMAX Screen — $30M install / $0.4M wk / +25% revenue
+    - Luxury Recliners — $15M install / $0.2M wk / +12% revenue
+    - Premium Snacks — $5M install / $0.1M wk / +8% revenue
+    - Removing refunds 30%
+  - **Lifetime P&L** per cinema (Revenue / Opex / Profit) shown in edit modal & summary line on row
+  - **Amenity chips** rendered inline on each cinema row (IMAX / RECLINER / PREM SNACKS badges)
+  - **Scheduled runs** list inside edit modal with per-run unschedule
+  - Cumulative amenity multipliers stack (1.25 × 1.12 × 1.08 = +51% revenue all three)
+  - Gear icon (cog) opens edit modal; bulldozer icon stays for demolish
 After user clarification, added a **completely separate mechanic** distinct from chain-deals:
 - **Bulk-build owned cinemas** (cinemas tab → "My Cinemas") — keyboard input per region × size grid (Small / Medium / Large / Mega), shows total cost vs cash, single "BUILD" CTA constructs all in one transaction.
 - 4 sizes (`OWNED_CINEMA_SPECS` in sim.ts):

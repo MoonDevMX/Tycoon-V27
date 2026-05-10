@@ -3737,8 +3737,66 @@ export function demolishOwnedCinema(state: GameState, cinemaId: string): { state
   const refundM = +(c.buildCost * 0.3).toFixed(1);
   const ownedCinemas = (state.ownedCinemas || []).filter(cc => cc.id !== cinemaId);
   const player = { ...state.player, cash: +(state.player.cash + refundM / 1000).toFixed(3) };
-  const newsLog = [{ week: state.week, year: state.year, text: `💥 ${c.name} demolished — +$${refundM.toFixed(1)}M salvage.` }, ...state.newsLog].slice(0, 100);
+  const newsLog = [{ week: state.week, year: state.year, text: `💥 ${c.displayName || c.name} demolished — +$${refundM.toFixed(1)}M salvage.` }, ...state.newsLog].slice(0, 100);
   return { state: { ...state, ownedCinemas, player, newsLog }, refundM };
+}
+
+// V30 — Rename a player-owned cinema.
+export function renameOwnedCinema(state: GameState, cinemaId: string, newName: string): { state: GameState; error?: string } {
+  const trimmed = newName.trim();
+  if (!trimmed) return { state, error: 'Name cannot be empty.' };
+  if (trimmed.length > 40) return { state, error: 'Name too long (max 40).' };
+  const ownedCinemas = (state.ownedCinemas || []).map(c => c.id === cinemaId ? { ...c, displayName: trimmed } : c);
+  return { state: { ...state, ownedCinemas } };
+}
+
+// V30 — Premium amenities catalogue.
+export const AMENITY_SPECS: Record<'imax' | 'recliners' | 'premiumConcessions', {
+  label: string; installCost: number; weeklyOpex: number; revenueMult: number; icon: string;
+}> = {
+  imax:               { label: 'IMAX Screen',       installCost: 30, weeklyOpex: 0.4, revenueMult: 1.25, icon: 'movie-open-star' },
+  recliners:          { label: 'Luxury Recliners',  installCost: 15, weeklyOpex: 0.2, revenueMult: 1.12, icon: 'seat-recline-extra' },
+  premiumConcessions: { label: 'Premium Snacks',    installCost: 5,  weeklyOpex: 0.1, revenueMult: 1.08, icon: 'food-variant' },
+};
+
+// V30 — Toggle an amenity on a cinema. Installing deducts cash; uninstalling refunds 30%.
+export function toggleOwnedCinemaAmenity(
+  state: GameState,
+  cinemaId: string,
+  amenity: 'imax' | 'recliners' | 'premiumConcessions',
+  install: boolean,
+): { state: GameState; error?: string; cost: number } {
+  const c = (state.ownedCinemas || []).find(cc => cc.id === cinemaId);
+  if (!c) return { state, error: 'Cinema not found.', cost: 0 };
+  const spec = AMENITY_SPECS[amenity];
+  const already = !!(c.amenities || {})[amenity];
+  if (install && already) return { state, error: 'Already installed.', cost: 0 };
+  if (!install && !already) return { state, error: 'Not installed.', cost: 0 };
+  const cost = install ? spec.installCost : -(spec.installCost * 0.3); // refund 30% on remove
+  if (install && state.player.cash * 1000 < cost) return { state, error: `Need $${cost.toFixed(0)}M (have $${(state.player.cash * 1000).toFixed(0)}M).`, cost: 0 };
+  const player = { ...state.player, cash: +(state.player.cash - cost / 1000).toFixed(3) };
+  const ownedCinemas = (state.ownedCinemas || []).map(cc => cc.id === cinemaId ? {
+    ...cc,
+    amenities: { ...(cc.amenities || {}), [amenity]: install ? true : false },
+  } : cc);
+  const newsLog = [{ week: state.week, year: state.year, text: `${install ? '🛠' : '💥'} ${c.displayName || c.name}: ${install ? 'installed' : 'removed'} ${spec.label}${install ? ` (-$${cost.toFixed(1)}M)` : ` (+$${(-cost).toFixed(1)}M refund)`}.` }, ...state.newsLog].slice(0, 100);
+  return { state: { ...state, ownedCinemas, player, newsLog }, cost };
+}
+
+// Cumulative amenity multiplier on a cinema's revenue.
+function amenityRevenueMult(c: OwnedCinema): number {
+  let m = 1.0;
+  if (c.amenities?.imax) m *= AMENITY_SPECS.imax.revenueMult;
+  if (c.amenities?.recliners) m *= AMENITY_SPECS.recliners.revenueMult;
+  if (c.amenities?.premiumConcessions) m *= AMENITY_SPECS.premiumConcessions.revenueMult;
+  return m;
+}
+function amenityWeeklyOpex(c: OwnedCinema): number {
+  let o = 0;
+  if (c.amenities?.imax) o += AMENITY_SPECS.imax.weeklyOpex;
+  if (c.amenities?.recliners) o += AMENITY_SPECS.recliners.weeklyOpex;
+  if (c.amenities?.premiumConcessions) o += AMENITY_SPECS.premiumConcessions.weeklyOpex;
+  return o;
 }
 
 // Process owned cinemas weekly: deduct opex, advance current runs, auto-start scheduled runs, earn 100% cinema-side.
@@ -3753,7 +3811,9 @@ export function tickOwnedCinemas(state: GameState): GameState {
 
   const updated: OwnedCinema[] = ownedCinemas.map(c => {
     let next: OwnedCinema = { ...c };
-    totalOpex += c.weeklyOpex;
+    const amOpex = amenityWeeklyOpex(c);
+    const totalOpexThis = c.weeklyOpex + amOpex;
+    totalOpex += totalOpexThis;
     const dueRun = (next.scheduledReleases || []).find(r => {
       const start = r.fromYear * WEEKS_PER_YEAR + r.fromWeek;
       const now = state.year * WEEKS_PER_YEAR + state.week;
@@ -3765,14 +3825,15 @@ export function tickOwnedCinemas(state: GameState): GameState {
         next = { ...next, currentMovieId: dueRun.movieId, currentRunWeeks: 1 };
       }
     }
+    let myRevenue = 0;
     if (next.currentMovieId) {
       const movie = state.movies.find(m => m.id === next.currentMovieId);
       if (movie) {
         const lastWk = movie.weeklyBO[movie.weeklyBO.length - 1] || 0;
         const slice = lastWk * (c.screens / 200);
         const cinemaSideMult = 0.40;
-        const earnedB = +(slice * cinemaSideMult).toFixed(4);
-        totalRevenue += earnedB;
+        myRevenue = +(slice * cinemaSideMult * amenityRevenueMult(c)).toFixed(4);
+        totalRevenue += myRevenue;
       }
       next = { ...next, currentRunWeeks: (next.currentRunWeeks || 0) + 1 };
       const myRun = (next.scheduledReleases || []).find(r => r.movieId === next.currentMovieId);
@@ -3786,6 +3847,9 @@ export function tickOwnedCinemas(state: GameState): GameState {
         };
       }
     }
+    // Accumulate lifetime stats
+    next.lifetimeRevenueB = +((next.lifetimeRevenueB || 0) + myRevenue).toFixed(4);
+    next.lifetimeOpexB = +((next.lifetimeOpexB || 0) + totalOpexThis / 1000).toFixed(4);
     return next;
   });
 

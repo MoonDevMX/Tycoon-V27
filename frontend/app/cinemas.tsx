@@ -8,7 +8,7 @@ import { T } from '../src/ui/theme';
 import { TopBar, NeonStat, SectionHeader } from '../src/ui/components';
 import { uiAlert } from '../src/ui/ui-alert';
 import { CINEMA_CHAINS, CINEMA_REGIONS, cinemaDealRange, WEEKS_PER_YEAR } from '../src/game/data';
-import { OWNED_CINEMA_SPECS } from '../src/game/sim';
+import { OWNED_CINEMA_SPECS, AMENITY_SPECS } from '../src/game/sim';
 import type { CinemaRegion, OwnedCinemaSize } from '../src/game/types';
 
 type Tab = 'deals' | 'manager' | 'mine' | 'calendar';
@@ -22,6 +22,7 @@ export default function CinemasScreen() {
     bulkSignCinemaDeals,
     scheduleMovieInCinemas, unscheduleMovieFromCinemas,
     buildOwnedCinemas, scheduleMoviesInOwnedCinemas, unscheduleOwnedCinemaRun, demolishOwnedCinema,
+    renameOwnedCinema, toggleOwnedCinemaAmenity,
   } = useGame();
   const [tab, setTab] = useState<Tab>('deals');
 
@@ -55,6 +56,10 @@ export default function CinemasScreen() {
   const [scheduleChains, setScheduleChains] = useState<Set<string>>(new Set());
   const [scheduleWeek, setScheduleWeek] = useState<number>(1);
   const [scheduleYear, setScheduleYear] = useState<number>(0);
+
+  // V30 — Edit owned cinema modal (rename + amenities + P&L)
+  const [editCinemaId, setEditCinemaId] = useState<string | null>(null);
+  const [editName, setEditName] = useState('');
 
   if (!state) return null;
   const playerDeals = (state.cinemaDeals || []).filter(d => d.studioId === state.player.id);
@@ -402,16 +407,29 @@ export default function CinemasScreen() {
                       </View>
                       {list.map(c => {
                         const playing = c.currentMovieId ? state.movies.find(m => m.id === c.currentMovieId) : null;
+                        const ams = c.amenities || {};
                         return (
                           <View key={c.id} style={s.ownedRow} testID={`owned-${c.id}`}>
                             <MaterialCommunityIcons name="movie-roll" size={22} color={T.green} />
                             <View style={{ flex: 1, paddingHorizontal: 8 }}>
-                              <Text style={s.chainName}>{c.name}</Text>
-                              <Text style={s.chainSub}>{c.size.toUpperCase()} · {c.screens} screens · ${c.weeklyOpex.toFixed(1)}M/wk opex</Text>
+                              <Text style={s.chainName}>{c.displayName || c.name}</Text>
+                              <Text style={s.chainSub}>{c.size.toUpperCase()} · {c.screens} screens · ${c.weeklyOpex.toFixed(1)}M/wk base opex</Text>
+                              {/* Amenity row */}
+                              {(ams.imax || ams.recliners || ams.premiumConcessions) ? (
+                                <View style={s.amRow}>
+                                  {ams.imax ? <View style={s.amChip}><MaterialCommunityIcons name="movie-open-star" size={12} color={T.yellow} /><Text style={s.amTxt}>IMAX</Text></View> : null}
+                                  {ams.recliners ? <View style={s.amChip}><MaterialCommunityIcons name="seat-recline-extra" size={12} color={T.cyan} /><Text style={s.amTxt}>RECLINER</Text></View> : null}
+                                  {ams.premiumConcessions ? <View style={s.amChip}><MaterialCommunityIcons name="food-variant" size={12} color={T.magenta} /><Text style={s.amTxt}>PREM SNACKS</Text></View> : null}
+                                </View>
+                              ) : null}
                               {playing ? <Text style={s.nowPlayingTxt}>▶ Now playing: {playing.title} (wk {c.currentRunWeeks})</Text> : null}
                               {(c.scheduledReleases || []).length > 0 ? <Text style={s.scheduledTxt}>📅 {(c.scheduledReleases || []).length} scheduled</Text> : null}
+                              {(c.lifetimeRevenueB || 0) > 0 ? <Text style={s.lifeTxt}>💰 Lifetime: +${((c.lifetimeRevenueB || 0) * 1000).toFixed(1)}M / -${((c.lifetimeOpexB || 0) * 1000).toFixed(1)}M</Text> : null}
                             </View>
-                            <TouchableOpacity onPress={() => { if (confirm(`Demolish ${c.name}? You'll get $${(c.buildCost * 0.3).toFixed(0)}M salvage.`)) demolishOwnedCinema(c.id); }} testID={`demolish-${c.id}`}>
+                            <TouchableOpacity onPress={() => { setEditCinemaId(c.id); setEditName(c.displayName || c.name); }} testID={`edit-${c.id}`} style={{ padding: 4 }}>
+                              <MaterialCommunityIcons name="cog" size={20} color={T.cyan} />
+                            </TouchableOpacity>
+                            <TouchableOpacity onPress={() => { if (confirm(`Demolish ${c.displayName || c.name}? You'll get $${(c.buildCost * 0.3).toFixed(0)}M salvage.`)) demolishOwnedCinema(c.id); }} testID={`demolish-${c.id}`} style={{ padding: 4 }}>
                               <MaterialCommunityIcons name="bulldozer" size={20} color={T.red} />
                             </TouchableOpacity>
                           </View>
@@ -508,6 +526,7 @@ export default function CinemasScreen() {
                 <TextInput value={openShare} onChangeText={setOpenShare} keyboardType="decimal-pad" style={s.inp} placeholder="e.g. 0.68" placeholderTextColor={T.textMute} testID="open-share-input" />
                 <Text style={s.fieldLbl}>LATE WEEK STUDIO % (range {(range.minLate * 100).toFixed(0)}–{(range.maxLate * 100).toFixed(0)}%)</Text>
                 <TextInput value={lateShare} onChangeText={setLateShare} keyboardType="decimal-pad" style={s.inp} placeholder="e.g. 0.42" placeholderTextColor={T.textMute} testID="late-share-input" />
+                <Text style={s.modalHint}>Higher % = more revenue but harder to sign. Stay near midpoint to be safe.</Text>
                 {statusMsg ? (
                   <View style={[s.statusBox, statusMsg.kind === 'ok' ? { borderColor: T.green, backgroundColor: T.green + '22' } : statusMsg.kind === 'counter' ? { borderColor: T.yellow, backgroundColor: T.yellow + '22' } : { borderColor: '#E84545', backgroundColor: '#E8454522' }]} testID="cinema-status">
                     <Text style={[s.statusTxt, statusMsg.kind === 'ok' ? { color: T.green } : statusMsg.kind === 'counter' ? { color: T.yellow } : { color: '#E84545' }]}>{statusMsg.text}</Text>
@@ -629,6 +648,94 @@ export default function CinemasScreen() {
           </View>
         </View>
       </Modal>
+      {/* V30 — Edit owned cinema modal (rename + amenities + P&L) */}
+      <Modal visible={!!editCinemaId} transparent animationType="slide" onRequestClose={() => setEditCinemaId(null)}>
+        {editCinemaId ? (() => {
+          const c = (state.ownedCinemas || []).find(cc => cc.id === editCinemaId);
+          if (!c) return <View />;
+          const ams = c.amenities || {};
+          const lifeRev = (c.lifetimeRevenueB || 0) * 1000;
+          const lifeOpex = (c.lifetimeOpexB || 0) * 1000;
+          const profit = lifeRev - lifeOpex;
+          return (
+            <View style={s.modalBg}>
+              <ScrollView style={{ maxHeight: '92%' }}>
+                <View style={s.modalCard}>
+                  <Text style={s.modalTitle}>{c.displayName || c.name}</Text>
+                  <Text style={s.modalSub}>{c.region} · {c.size.toUpperCase()} · {c.screens} screens · Built W{c.builtWeek} Y{c.builtYear}</Text>
+
+                  <Text style={s.fieldLbl}>RENAME</Text>
+                  <View style={{ flexDirection: 'row', gap: 8 }}>
+                    <TextInput value={editName} onChangeText={setEditName} style={[s.inp, { flex: 1 }]} placeholder="New name" placeholderTextColor={T.textMute} maxLength={40} testID="rename-cinema-input" />
+                    <TouchableOpacity style={[s.smallBtn, { backgroundColor: T.cyan, paddingHorizontal: 14, paddingVertical: 12 }]} onPress={() => {
+                      const r = renameOwnedCinema(editCinemaId, editName);
+                      if (r.error) uiAlert('Cannot Rename', r.error);
+                    }} testID="confirm-rename-btn">
+                      <Text style={[s.smallBtnTxt, { color: T.cardDark }]}>SAVE</Text>
+                    </TouchableOpacity>
+                  </View>
+
+                  <Text style={s.fieldLbl}>PREMIUM AMENITIES</Text>
+                  <Text style={s.modalHint}>Each amenity adds weekly opex but boosts ticket revenue. Removing refunds 30%.</Text>
+                  {(['imax', 'recliners', 'premiumConcessions'] as const).map(akey => {
+                    const spec = AMENITY_SPECS[akey];
+                    const installed = !!ams[akey];
+                    return (
+                      <View key={akey} style={[s.amenityCard, installed && { borderColor: T.green }]} testID={`amenity-${akey}`}>
+                        <MaterialCommunityIcons name={spec.icon as any} size={28} color={installed ? T.green : T.textDim} />
+                        <View style={{ flex: 1, paddingHorizontal: 8 }}>
+                          <Text style={s.chainName}>{spec.label}</Text>
+                          <Text style={s.chainSub}>${spec.installCost}M install · ${spec.weeklyOpex}M/wk · +{((spec.revenueMult - 1) * 100).toFixed(0)}% revenue</Text>
+                        </View>
+                        <TouchableOpacity
+                          style={[s.amenityBtn, { backgroundColor: installed ? T.red : T.green }]}
+                          onPress={() => {
+                            const r = toggleOwnedCinemaAmenity(editCinemaId, akey, !installed);
+                            if (r.error) uiAlert('Action Failed', r.error);
+                            else uiAlert(installed ? 'Removed' : 'Installed ✓', installed ? `Refund: $${(-r.cost).toFixed(0)}M` : `Cost: $${r.cost.toFixed(0)}M. Revenue boost active.`);
+                          }}
+                          testID={`amenity-toggle-${akey}`}>
+                          <Text style={[s.amenityBtnTxt, { color: T.cardDark }]}>{installed ? 'REMOVE' : 'INSTALL'}</Text>
+                        </TouchableOpacity>
+                      </View>
+                    );
+                  })}
+
+                  <Text style={s.fieldLbl}>LIFETIME P&L</Text>
+                  <View style={s.pnlBox}>
+                    <View style={s.pnlRow}><Text style={s.pnlLbl}>Revenue</Text><Text style={[s.pnlVal, { color: T.green }]}>+${lifeRev.toFixed(1)}M</Text></View>
+                    <View style={s.pnlRow}><Text style={s.pnlLbl}>Opex</Text><Text style={[s.pnlVal, { color: T.red }]}>-${lifeOpex.toFixed(1)}M</Text></View>
+                    <View style={[s.pnlRow, { borderTopWidth: 1, borderColor: T.border, paddingTop: 6 }]}>
+                      <Text style={[s.pnlLbl, { fontWeight: '900' }]}>Profit</Text>
+                      <Text style={[s.pnlVal, { color: profit >= 0 ? T.green : T.red, fontSize: 16 }]}>{profit >= 0 ? '+' : ''}${profit.toFixed(1)}M</Text>
+                    </View>
+                  </View>
+
+                  {(c.scheduledReleases || []).length > 0 ? (
+                    <>
+                      <Text style={s.fieldLbl}>SCHEDULED ({(c.scheduledReleases || []).length})</Text>
+                      {(c.scheduledReleases || []).map(r => {
+                        const m = state.movies.find(mm => mm.id === r.movieId);
+                        return (
+                          <View key={r.id} style={s.schedRow}>
+                            <MaterialCommunityIcons name="calendar-clock" size={16} color={T.magenta} />
+                            <Text style={[s.chainSub, { flex: 1, paddingHorizontal: 6 }]}>{m?.title || '?'} · W{r.fromWeek} Y{r.fromYear} · {r.weeksToShow}w run</Text>
+                            <TouchableOpacity onPress={() => unscheduleOwnedCinemaRun(c.id, r.id)} testID={`edit-unschedule-${r.id}`}>
+                              <MaterialCommunityIcons name="close-circle" size={18} color={T.red} />
+                            </TouchableOpacity>
+                          </View>
+                        );
+                      })}
+                    </>
+                  ) : null}
+
+                  <TouchableOpacity style={s.cancelBtn} onPress={() => setEditCinemaId(null)}><Text style={s.cancelTxt}>Close</Text></TouchableOpacity>
+                </View>
+              </ScrollView>
+            </View>
+          );
+        })() : <View />}
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -683,6 +790,18 @@ const s = StyleSheet.create({
   ownedRow: { flexDirection: 'row', alignItems: 'center', backgroundColor: T.cardDark, padding: 10, borderRadius: 8, marginBottom: 6, borderWidth: 2, borderColor: T.green },
   nowPlayingTxt: { color: T.cyan, fontWeight: '700', fontSize: 11, marginTop: 2 },
   scheduledTxt: { color: T.magenta, fontWeight: '700', fontSize: 11, marginTop: 2 },
+  lifeTxt: { color: T.yellow, fontWeight: '700', fontSize: 10, marginTop: 2 },
+  amRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 4, marginTop: 4 },
+  amChip: { flexDirection: 'row', alignItems: 'center', backgroundColor: T.bg, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4, gap: 3, borderWidth: 1, borderColor: T.border },
+  amTxt: { color: T.text, fontSize: 9, fontWeight: '900', letterSpacing: 0.5 },
+  amenityCard: { flexDirection: 'row', alignItems: 'center', backgroundColor: T.cardDark, padding: 10, borderRadius: 8, marginTop: 6, borderWidth: 2, borderColor: T.border },
+  amenityBtn: { paddingVertical: 8, paddingHorizontal: 10, borderRadius: 6, borderWidth: 2, borderColor: T.border },
+  amenityBtnTxt: { fontWeight: '900', fontSize: 11, letterSpacing: 0.3 },
+  pnlBox: { backgroundColor: T.cardDark, padding: 10, borderRadius: 8, marginTop: 6, borderWidth: 2, borderColor: T.border },
+  pnlRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 4 },
+  pnlLbl: { color: T.textDim, fontSize: 12, fontWeight: '700' },
+  pnlVal: { fontWeight: '900', fontSize: 13 },
+  schedRow: { flexDirection: 'row', alignItems: 'center', backgroundColor: T.cardDark, padding: 8, borderRadius: 6, marginTop: 4, borderWidth: 1, borderColor: T.border },
 
   licenseBtn: { flexDirection: 'row', backgroundColor: T.cyan, paddingVertical: 12, borderRadius: 10, alignItems: 'center', justifyContent: 'center', gap: 6, marginVertical: 8, borderWidth: 2, borderColor: T.border },
   licenseBtnTxt: { color: T.cardDark, fontWeight: '900', fontSize: 12, letterSpacing: 0.5 },
@@ -706,6 +825,7 @@ const s = StyleSheet.create({
   yearChip: { backgroundColor: T.cardDark, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 8, borderWidth: 2, borderColor: T.border },
   yearTxt: { color: T.text, fontWeight: '900' },
   inp: { backgroundColor: T.cardDark, color: T.text, paddingVertical: 10, paddingHorizontal: 12, borderRadius: 8, borderWidth: 2, borderColor: T.border, marginTop: 6, fontSize: 16, fontWeight: '800' },
+  modalHint: { color: T.textDim, fontSize: 11, marginTop: 6, fontStyle: 'italic' },
   statusBox: { padding: 10, borderRadius: 8, marginTop: 10, borderWidth: 2 },
   statusTxt: { fontWeight: '900', fontSize: 13, textAlign: 'center' },
   counterBox: { backgroundColor: T.cardDark, padding: 12, borderRadius: 10, marginTop: 10, borderWidth: 2, borderColor: T.yellow },

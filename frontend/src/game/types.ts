@@ -292,18 +292,27 @@ export type OwnedCinemaSize = 'small' | 'medium' | 'large' | 'mega';
 export interface OwnedCinema {
   id: string;
   name: string;
+  displayName?: string;            // V30 — user-renamed (overrides generated name)
   region: CinemaRegion;
   size: OwnedCinemaSize;
   screens: number;
   buildCost: number;       // $M paid at build
-  weeklyOpex: number;      // $M deducted weekly
+  weeklyOpex: number;      // $M deducted weekly (base — amenities add on top)
   builtWeek: number;
   builtYear: number;
+  // V30 — Premium amenities (each adds opex, boosts revenue)
+  amenities?: {
+    imax?: boolean;            // +$0.4M/wk, +25% revenue
+    recliners?: boolean;       // +$0.2M/wk, +12% revenue
+    premiumConcessions?: boolean; // +$0.1M/wk, +8% revenue
+  };
+  // V30 — Lifetime stats for P&L display
+  lifetimeRevenueB?: number;
+  lifetimeOpexB?: number;
   // Currently playing player movie (auto-assigned at release if scheduled).
   currentMovieId?: string;
   currentRunWeeks?: number;
   // Future or current scheduled runs of player movies in THIS cinema.
-  // weeksToShow defaults to 4–8.
   scheduledReleases?: { id: string; movieId: string; fromWeek: number; fromYear: number; weeksToShow: number }[];
 }
 
