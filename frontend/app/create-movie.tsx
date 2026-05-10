@@ -353,9 +353,9 @@ export default function CreateMovie() {
           <Text style={s.section}>Release Strategy</Text>
           <View style={s.strategyRow}>
             {([
-              { k: 'theatrical', label: 'Theatrical', icon: 'cinema-coupon', desc: 'Cines primero. Streaming manual.' },
-              { k: 'streaming', label: 'Streaming Only', icon: 'play-circle', desc: 'Estreno directo en tu servicio.' },
-              { k: 'hybrid', label: 'Hybrid', icon: 'compare-horizontal', desc: 'Cines + agregar manualmente.' },
+              { k: 'theatrical', label: 'Theatrical', icon: 'cinema-coupon', desc: 'Cinemas first. Streaming added manually later.' },
+              { k: 'streaming', label: 'Streaming Only', icon: 'play-circle', desc: 'Direct premiere on your service.' },
+              { k: 'hybrid', label: 'Hybrid', icon: 'compare-horizontal', desc: 'Cinemas + auto-streaming after the window. ⚠ ~22% BO penalty, +3.5–6% sub boost.' },
             ] as { k: ReleaseStrategy; label: string; icon: string; desc: string }[]).map(opt => (
               <TouchableOpacity
                 key={opt.k}
@@ -549,7 +549,7 @@ export default function CreateMovie() {
                       }}
                       style={[s.smallInput, { minHeight: 50 }]}
                       multiline maxLength={200} testID={`cast-${i}-desc`} />
-                    {/* Inline negotiation: deal split + contract length — only for talents NOT under player contract */}
+                    {/* Negotiation: contract status or full-negotiation CTA — Round 6 simplified */}
                     {(() => {
                       const isContractedToPlayer = t.underContract?.studioId === state.player.id;
                       if (isContractedToPlayer) {
@@ -562,74 +562,15 @@ export default function CreateMovie() {
                           </View>
                         );
                       }
+                      // Free agent — show single CTA to open full negotiation page (no inline split)
                       return (
-                        <>
-                          <Text style={[s.crewLbl, { color: T.yellow, marginTop: 8 }]}>DEAL SPLIT</Text>
-                          <View style={s.btnRow}>
-                            {(['actor_favored', 'middle', 'studio_favored'] as const).map(dt => {
-                              const dlt = dealTerms(t.salary, dt);
-                              const active = c.dealType === dt;
-                              const label = dt === 'actor_favored' ? `Star ${dlt.salary.toFixed(1)}M+${dlt.boPercent}%BO`
-                                : dt === 'middle' ? `Mid ${dlt.salary.toFixed(1)}M+${dlt.boPercent}%BO`
-                                : `Studio ${dlt.salary.toFixed(1)}M+${dlt.boPercent}%BO`;
-                              return (
-                                <TouchableOpacity key={dt}
-                                  style={[s.miniBtn, active && { backgroundColor: T.yellow }]}
-                                  onPress={() => {
-                                    const next = draft.cast.map((cc, idx) => idx === i ? { ...cc, dealType: dt } : cc);
-                                    setDraft({ cast: next });
-                                  }}
-                                  testID={`cast-${i}-deal-${dt}`}>
-                                  <Text style={[s.miniBtnT, active && { color: T.cardDark, fontSize: 10 }]} numberOfLines={1}>{label}</Text>
-                                </TouchableOpacity>
-                              );
-                            })}
-                          </View>
-                          <Text style={[s.crewLbl, { color: T.yellow, marginTop: 6 }]}>CONTRACT</Text>
-                          <View style={s.btnRow}>
-                            {(['single', 'pack3', 'hold5y'] as const).map(ck => {
-                              const ct = contractTerms(ck);
-                              const active = c.contractKind === ck;
-                              const label = ck === 'single' ? '1 film'
-                                : ck === 'pack3' ? `3-pic ×${ct.multiplier.toFixed(2)}`
-                                : `5y hold ×${ct.multiplier.toFixed(2)}`;
-                              return (
-                                <TouchableOpacity key={ck}
-                                  style={[s.miniBtn, active && { backgroundColor: T.cyan }]}
-                                  onPress={() => {
-                                    const next = draft.cast.map((cc, idx) => idx === i ? { ...cc, contractKind: ck } : cc);
-                                    setDraft({ cast: next });
-                                  }}
-                                  testID={`cast-${i}-contract-${ck}`}>
-                                  <Text style={[s.miniBtnT, active && { color: T.cardDark, fontSize: 10 }]}>{label}</Text>
-                                </TouchableOpacity>
-                              );
-                            })}
-                          </View>
-                          <TouchableOpacity
-                            style={[s.miniBtn, { borderColor: T.magenta, marginTop: 6, alignSelf: 'flex-start' }]}
-                            onPress={() => router.push({ pathname: '/negotiate/[talentId]', params: { talentId: t.id } })}
-                            testID={`cast-${i}-go-negotiate`}
-                          >
-                            <Text style={[s.miniBtnT, { color: T.magenta, fontSize: 10 }]}>🤝 Open Full Negotiation →</Text>
-                          </TouchableOpacity>
-                          {/* Acceptance chip: shows whether talent will sign at current deal */}
-                          {(() => {
-                            const dlt = dealTerms(t.salary, c.dealType);
-                            const ct = contractTerms(c.contractKind);
-                            const upfront = dlt.salary * ct.multiplier;
-                            const acc = calculateAcceptance(t, c.contractKind === 'single' ? 1 : c.contractKind === 'pack3' ? 3 : 5, upfront, dlt.boPercent);
-                            const willSign = acc.verdict === 'will_accept' || acc.verdict === 'likely_accept';
-                            const willCounter = acc.verdict === 'considering';
-                            const color = willSign ? T.green : willCounter ? T.yellow : T.orange;
-                            const label = willSign ? '✓ Will sign' : willCounter ? `🤝 Will counter — ${acc.reason}` : `✗ Will reject — ${acc.reason}`;
-                            return (
-                              <View style={[s.acceptChip, { borderColor: color, backgroundColor: color + '22' }]}>
-                                <Text style={[s.acceptT, { color }]} testID={`cast-${i}-accept-status`}>{label}</Text>
-                              </View>
-                            );
-                          })()}
-                        </>
+                        <TouchableOpacity
+                          style={[s.miniBtn, { borderColor: T.magenta, marginTop: 10, alignSelf: 'flex-start', paddingHorizontal: 14, paddingVertical: 10, backgroundColor: T.magenta + '22' }]}
+                          onPress={() => router.push({ pathname: '/negotiate/[talentId]', params: { talentId: t.id } })}
+                          testID={`cast-${i}-go-negotiate`}
+                        >
+                          <Text style={[s.miniBtnT, { color: T.magenta, fontSize: 12, fontWeight: '900' }]}>🤝 OPEN FULL NEGOTIATION →</Text>
+                        </TouchableOpacity>
                       );
                     })()}
                   </>

@@ -5,7 +5,7 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useMemo } from 'react';
 import { useGame } from '../../src/game/state';
 import { T } from '../../src/ui/theme';
-import { TopBar, NeonStat, SectionHeader } from '../../src/ui/components';
+import { TopBar, NeonStat, SectionHeader, GreyButton } from '../../src/ui/components';
 import { monthOf, getRel, relLabel } from '../../src/game/data';
 
 export default function StudioDetail() {
@@ -106,6 +106,31 @@ export default function StudioDetail() {
 
         {isPlayer && (
           <>
+            <SectionHeader title="My Studio Operations" />
+            <View style={{ paddingHorizontal: 12, paddingVertical: 8, gap: 10 }}>
+              <GreyButton
+                label="My Cinemas"
+                sublabel={(() => {
+                  const myCins = (state.ownedCinemas || []).filter(c => c.studioId === state.player.id);
+                  return myCins.length === 0 ? 'Build & operate your own theaters' : `${myCins.length} cinemas · $${myCins.reduce((a, c) => a + c.weeklyRevenueM, 0).toFixed(2)}M last wk`;
+                })()}
+                onPress={() => router.push('/my-cinemas' as any)}
+                icon="theater"
+                iconColor={T.cyan}
+                testID="studio-my-cinemas-btn"
+              />
+              <GreyButton
+                label="Marketing Plans"
+                sublabel={(() => {
+                  const inProd = state.movies.filter(m => m.status === 'production' && m.studioId === state.player.id).length;
+                  return `${inProd} in production · adjust channels per title`;
+                })()}
+                onPress={() => router.push('/marketing' as any)}
+                icon="bullhorn"
+                iconColor={T.yellow}
+                testID="studio-marketing-btn"
+              />
+            </View>
             <SectionHeader title="Industry Relationships" />
             {friends.length === 0 && rivalsList.length === 0 && allOtherStudios.length > 0 && (
               <Text style={s.empty}>You're on neutral terms with everyone. Start collaborating to forge alliances or rivalries.</Text>
