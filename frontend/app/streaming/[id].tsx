@@ -2,7 +2,7 @@ import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, Alert,
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { useMemo, useState, useEffect } from 'react';
+import { useMemo, useState, useEffect, useRef } from 'react';
 import { useGame } from '../../src/game/state';
 import { T } from '../../src/ui/theme';
 import { TopBar, NeonStat, SectionHeader } from '../../src/ui/components';
@@ -61,10 +61,13 @@ export default function StreamingDetail() {
   const studio = useMemo(() => state && svc ? [state.player, ...state.rivals].find(st => st.id === svc.studioId) : null, [state, svc]);
   const isMine = !!state && !!svc && svc.studioId === state.player.id;
 
+  const consumedLicenseRef = useRef<string | null>(null);
   // Auto-open the license-negotiation modal when arriving with ?licenseMovieId=…  (e.g., from Bid Wars panel)
+  // Only opens ONCE per URL value — closing the modal won't auto-reopen.
   useEffect(() => {
     if (!incomingLicenseMovieId || !svc || !isMine) return;
-    if (licenseMovieId === incomingLicenseMovieId) return;
+    if (consumedLicenseRef.current === incomingLicenseMovieId) return;
+    consumedLicenseRef.current = incomingLicenseMovieId;
     setLicenseMovieId(incomingLicenseMovieId);
     setLicenseYears(3);
     setLicenseTierIds(svc.tiers.map(t => t.id));

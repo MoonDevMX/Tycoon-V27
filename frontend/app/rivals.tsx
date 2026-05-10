@@ -282,31 +282,31 @@ export default function Rivals() {
             <View style={s.modalBg}>
               <SafeAreaView edges={['top']} style={{ width: '100%' }}>
                 <View style={[s.modalCard, { maxHeight: '90%' }]}>
-                  <ScrollView contentContainerStyle={{ paddingBottom: 12 }} keyboardShouldPersistTaps="handled">
-                    <Text style={s.modalTitle}>Catalog Pack — {rival.name}</Text>
-                    <Text style={s.modalSub}>Pick films at least 2 years post-release. Price scales with selection size and term.</Text>
-
-                <Text style={s.fieldLbl}>YOUR STREAMING SERVICE</Text>
-                {playerSvcs.length === 0 ? (
-                  <Text style={[s.modalSub, { color: T.orange, marginTop: 6 }]}>⚠ Launch a streaming service first to license catalog.</Text>
-                ) : (
-                  <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 6 }} contentContainerStyle={{ gap: 8, paddingVertical: 4 }}>
-                    {playerSvcs.map(svc => {
-                      const active = pickSvcId === svc.id;
-                      return (
-                        <TouchableOpacity key={svc.id}
-                          style={[s.svcPickChip, active && { backgroundColor: T.cyan, borderColor: T.cyan }]}
-                          onPress={() => { setPickSvcId(svc.id); setPickTierIds(svc.tiers.map(t => t.id)); }}
-                          testID={`pick-svc-${svc.id}`}
-                        >
-                          <MaterialCommunityIcons name="play-circle" size={16} color={active ? T.cardDark : T.cyan} />
-                          <Text style={[s.svcPickTxt, active && { color: T.cardDark }]}>{svc.name}</Text>
-                          <Text style={[s.svcPickSub, active && { color: T.cardDark }]}>{svc.tiers.length} tiers · {svc.subscribers >= 1_000_000 ? (svc.subscribers / 1_000_000).toFixed(1) + 'M' : (svc.subscribers / 1000).toFixed(0) + 'K'} subs</Text>
-                        </TouchableOpacity>
-                      );
-                    })}
-                  </ScrollView>
-                )}
+                  {/* Sticky header — title + service picker always visible */}
+                  <Text style={s.modalTitle}>Catalog Pack — {rival.name}</Text>
+                  <Text style={s.modalSub}>Pick films at least 2 years post-release. Price scales with selection size and term.</Text>
+                  <Text style={s.fieldLbl}>YOUR STREAMING SERVICE</Text>
+                  {playerSvcs.length === 0 ? (
+                    <Text style={[s.modalSub, { color: T.orange, marginTop: 6 }]}>⚠ Launch a streaming service first to license catalog.</Text>
+                  ) : (
+                    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 6, flexGrow: 0 }} contentContainerStyle={{ gap: 8, paddingVertical: 4 }}>
+                      {playerSvcs.map(svc => {
+                        const active = pickSvcId === svc.id;
+                        return (
+                          <TouchableOpacity key={svc.id}
+                            style={[s.svcPickChip, active && { backgroundColor: T.cyan, borderColor: T.cyan }]}
+                            onPress={() => { setPickSvcId(svc.id); setPickTierIds(svc.tiers.map(t => t.id)); }}
+                            testID={`pick-svc-${svc.id}`}
+                          >
+                            <MaterialCommunityIcons name="play-circle" size={16} color={active ? T.cardDark : T.cyan} />
+                            <Text style={[s.svcPickTxt, active && { color: T.cardDark }]}>{svc.name}</Text>
+                            <Text style={[s.svcPickSub, active && { color: T.cardDark }]}>{svc.tiers.length} tiers · {svc.subscribers >= 1_000_000 ? (svc.subscribers / 1_000_000).toFixed(1) + 'M' : (svc.subscribers / 1000).toFixed(0) + 'K'} subs</Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </ScrollView>
+                  )}
+                  <ScrollView contentContainerStyle={{ paddingBottom: 12 }} keyboardShouldPersistTaps="handled" style={{ flex: 1, marginTop: 8 }}>
                 <Text style={[s.modalSub, { fontSize: 10, marginTop: 4 }]}>💡 Set tier hierarchy now — every film in the pack inherits it. Edit individually from your catalog after signing.</Text>
 
                 {pickSvc ? (

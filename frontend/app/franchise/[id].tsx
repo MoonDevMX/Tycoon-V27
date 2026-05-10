@@ -84,14 +84,16 @@ export default function FranchiseDetail() {
           <View style={{ flex: 1, paddingLeft: 12 }}>
             <Text style={s.title}>{franchise.name}</Text>
             <Text style={s.sub}>{owner?.name}</Text>
-            <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
               <NeonStat label="POP" value={franchise.popularity} color={T.cyan} />
               <NeonStat label="FILMS" value={movies.length} color={T.yellow} />
-              <NeonStat label="AWARDS" value={totalAwards} color={T.pink} />
             </View>
-            <View style={{ flexDirection: 'row', marginTop: 8, gap: 8 }}>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginTop: 8, gap: 8 }}>
               <NeonStat label="CAREER BO" value={`${totalBO.toFixed(2)} B`} color={T.magenta} />
               <NeonStat label="INVESTED" value={`${investedM.toFixed(0)} M`} color={T.green} />
+            </View>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginTop: 8, gap: 8 }}>
+              <NeonStat label="AWARDS" value={totalAwards} color={T.pink} />
             </View>
           </View>
         </View>
