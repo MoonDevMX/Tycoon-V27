@@ -162,6 +162,38 @@ export default function CreateMovie() {
             </View>
           ) : null}
 
+          {/* When the user landed here via "License Crossover" from a rival franchise (no own franchise selected yet),
+              expose a picker of THEIR OWN franchises so they can choose which one stars the crossover. */}
+          {!draft.franchiseId && draft.brand === 'Crossover' ? (() => {
+            const myFranchises = state.franchises.filter(f => f.studioId === state.player.id);
+            const incomingCrossoverFr = (draft.crossoverIds || []).map(cid => state.franchises.find(f => f.id === cid)).filter(Boolean);
+            return (
+              <View style={[s.summary, { borderColor: T.magenta, marginTop: 6, marginBottom: 6 }]}>
+                <Text style={[s.section, { color: T.magenta, paddingHorizontal: 0, marginTop: 0 }]}>
+                  Pick YOUR Base Franchise
+                </Text>
+                {incomingCrossoverFr.length > 0 ? (
+                  <Text style={[s.sumLabel, { color: T.textDim, fontSize: 11, marginBottom: 8 }]}>
+                    Crossing over WITH: {incomingCrossoverFr.map(f => f!.name).join(', ')}
+                  </Text>
+                ) : null}
+                {myFranchises.length === 0 ? (
+                  <Text style={[s.sumLabel, { color: T.orange, fontSize: 12 }]}>You have no franchises yet. Create an Original first, then revisit Crossover.</Text>
+                ) : (
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+                    {myFranchises.map(fr => (
+                      <TouchableOpacity key={fr.id} style={s.chip}
+                        onPress={() => setDraft({ franchiseId: fr.id })}
+                        testID={`pick-own-fr-${fr.id}`}>
+                        <Text style={s.chipT}>{fr.name} · pop {fr.popularity}</Text>
+                      </TouchableOpacity>
+                    ))}
+                  </ScrollView>
+                )}
+              </View>
+            );
+          })() : null}
+
           <Text style={s.section}>Movie Title (optional)</Text>
           <TextInput
             value={draft.customTitle} onChangeText={(v) => setDraft({ customTitle: v })}

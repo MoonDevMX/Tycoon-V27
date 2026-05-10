@@ -1740,20 +1740,31 @@ export function simulateWeek(state: GameState): GameState {
           player = { ...player, totalBO: +(player.totalBO + decayed).toFixed(3), cash: +(player.cash + studioCut).toFixed(3) };
         }
       }
-      // Hybrid release: auto-add to the studio's primary streaming service after streamingWindowWeeks.
+      // Hybrid release: auto-add to the player-selected target service (or fallback to studio's primary) after streamingWindowWeeks.
       if (m.releaseStrategy === 'hybrid') {
         const wksSinceRelease = m.weeklyBO.length;
         const window = m.streamingWindowWeeks ?? 12;
         if (wksSinceRelease >= window && !(m.inStreamingServiceIds && m.inStreamingServiceIds.length)) {
-          // Pick the studio's first service from the world list
-          const ownService = streamingServices.find(svc => svc.studioId === m.studioId);
+          // Use targeted service if specified, else studio's primary
+          const ownService = (m.streamingTargetServiceId
+            ? streamingServices.find(svc => svc.id === m.streamingTargetServiceId && svc.studioId === m.studioId)
+            : null) || streamingServices.find(svc => svc.studioId === m.studioId);
           if (ownService) {
             const svcIdx = streamingServices.findIndex(s => s.id === ownService.id);
             if (svcIdx >= 0 && !streamingServices[svcIdx].catalogMovieIds.includes(m.id)) {
-              streamingServices[svcIdx] = { ...streamingServices[svcIdx], catalogMovieIds: [...streamingServices[svcIdx].catalogMovieIds, m.id] };
+              const tierIds = (m.streamingTargetTierIds && m.streamingTargetTierIds.length)
+                ? [...m.streamingTargetTierIds]
+                : streamingServices[svcIdx].tiers.map(t => t.id);
+              const newAccess = { ...(streamingServices[svcIdx].movieTierAccess || {}) };
+              newAccess[m.id] = tierIds;
+              streamingServices[svcIdx] = { ...streamingServices[svcIdx], catalogMovieIds: [...streamingServices[svcIdx].catalogMovieIds, m.id], movieTierAccess: newAccess };
               m.inStreamingServiceIds = [...(m.inStreamingServiceIds || []), ownService.id];
               if (m.studioId === player.id) {
-                news.push({ week: newWeek, year: newYear, text: `📺 ${m.title} hits ${ownService.name} (hybrid window ended).` });
+                // Hybrid sub boost: +1.5% subscriber bump on the target service when a hit lands.
+                const boFactor = Math.min(1.5, 0.5 + (m.boxOffice / 0.5));
+                const boost = Math.round(streamingServices[svcIdx].subscribers * 0.015 * boFactor);
+                streamingServices[svcIdx] = { ...streamingServices[svcIdx], subscribers: streamingServices[svcIdx].subscribers + boost };
+                news.push({ week: newWeek, year: newYear, text: `📺 ${m.title} hits ${ownService.name} (hybrid window) — +${boost.toLocaleString()} subs from launch buzz.` });
               }
             }
           }

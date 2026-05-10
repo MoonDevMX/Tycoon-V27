@@ -486,6 +486,24 @@ export default function StreamingDetail() {
                   <MaterialCommunityIcons name="layers-edit" size={16} color={T.cyan} />
                 </TouchableOpacity>
               )}
+              {isMine && !editingService && !isOwned && (() => {
+                // Licensed-in movie row: surface SAME edit-tier button as owned.
+                const lic = (svc.licensedMovies || []).find(l => l.movieId === m.id);
+                if (!lic) return null;
+                return (
+                  <TouchableOpacity
+                    onPress={(e) => {
+                      e.stopPropagation?.();
+                      setEditLicTierMovieId(m.id);
+                      setEditLicTierIds(lic.tierIds && lic.tierIds.length ? [...lic.tierIds] : svc.tiers.map(t => t.id));
+                    }}
+                    style={[s.tierEditBtn, { borderColor: T.magenta }]}
+                    testID={`edit-lic-tier-row-${m.id}`}
+                  >
+                    <MaterialCommunityIcons name="layers-edit" size={16} color={T.magenta} />
+                  </TouchableOpacity>
+                );
+              })()}
               {isMine && editingService && (
                 <TouchableOpacity onPress={() => toggleMovieExclusive(m.id)} style={[s.iconBtn, { borderColor: isExcl ? T.yellow : T.border }]} testID={`excl-movie-${m.id}`}>
                   <MaterialCommunityIcons name={isExcl ? 'star' : 'star-outline'} size={16} color={T.yellow} />
@@ -544,19 +562,45 @@ export default function StreamingDetail() {
                   <Text style={[s.tierToggleT, { color: licenseExclusive ? T.cardDark : T.text }]}>EXCLUSIVE (×1.6)</Text>
                 </TouchableOpacity>
               </View>
-              <Text style={s.modalLabel}>Tiers (empty = all)</Text>
-              <View style={s.tierToggleRow}>
-                {svc.tiers.map(t => {
-                  const active = licenseTierIds.includes(t.id);
-                  return (
-                    <TouchableOpacity key={t.id}
-                      style={[s.tierToggle, active && { backgroundColor: T.yellow, borderColor: T.yellow }]}
-                      onPress={() => setLicenseTierIds(prev => prev.includes(t.id) ? prev.filter(x => x !== t.id) : [...prev, t.id])}>
-                      <Text style={[s.tierToggleT, active && { color: T.cardDark }]}>{t.name}</Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
+              <Text style={s.modalLabel}>Tier Access (empty = all)</Text>
+              {(() => {
+                const tiersByPrice = [...svc.tiers].sort((a, b) => a.price - b.price);
+                const allSelected = licenseTierIds.length === 0 || licenseTierIds.length === svc.tiers.length;
+                return (
+                  <>
+                    <View style={s.tierToggleRow}>
+                      <TouchableOpacity style={[s.tierToggle, allSelected && { backgroundColor: T.cyan, borderColor: T.cyan }]}
+                        onPress={() => setLicenseTierIds([])} testID="lic-mod-all">
+                        <Text style={[s.tierToggleT, allSelected && { color: T.cardDark }]}>All Tiers</Text>
+                      </TouchableOpacity>
+                      {tiersByPrice.map((t, idx) => {
+                        if (idx === 0) return null;
+                        const ladder = tiersByPrice.slice(idx).map(x => x.id);
+                        const isLadder = ladder.length === licenseTierIds.length && ladder.every(id => licenseTierIds.includes(id));
+                        return (
+                          <TouchableOpacity key={`lic-mod-l-${t.id}`}
+                            style={[s.tierToggle, isLadder && { backgroundColor: T.yellow, borderColor: T.yellow }]}
+                            onPress={() => setLicenseTierIds(ladder)} testID={`lic-mod-ladder-${t.id}`}>
+                            <Text style={[s.tierToggleT, isLadder && { color: T.cardDark }]}>{t.name}+</Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
+                    <View style={[s.tierToggleRow, { marginTop: 6 }]}>
+                      {svc.tiers.map(t => {
+                        const active = licenseTierIds.includes(t.id);
+                        return (
+                          <TouchableOpacity key={t.id}
+                            style={[s.tierToggle, active && { backgroundColor: T.green, borderColor: T.green }]}
+                            onPress={() => setLicenseTierIds(prev => prev.includes(t.id) ? prev.filter(x => x !== t.id) : [...prev, t.id])}>
+                            <Text style={[s.tierToggleT, active && { color: T.cardDark }]}>{t.name} {active ? '✓' : ''}</Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
+                  </>
+                );
+              })()}
               <Text style={[s.modalLabel, { color: T.green, fontSize: 18, marginTop: 12 }]}>
                 Fair Fee: ${fee.toFixed(2)}M{licenseExclusive ? ' (exclusive premium)' : ''}
               </Text>

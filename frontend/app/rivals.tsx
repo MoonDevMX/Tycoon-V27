@@ -228,14 +228,28 @@ export default function Rivals() {
                 <Text style={s.modalTitle}>Catalog Pack — {rival.name}</Text>
                 <Text style={s.modalSub}>Pick films at least 2 years post-release. Price scales with selection size and term.</Text>
 
-                <Text style={s.fieldLbl}>YOUR SERVICE</Text>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 6 }}>
-                  {playerSvcs.map(svc => (
-                    <TouchableOpacity key={svc.id} style={[s.chip, pickSvcId === svc.id && { backgroundColor: T.cyan, borderColor: T.cyan }]} onPress={() => setPickSvcId(svc.id)} testID={`pick-svc-${svc.id}`}>
-                      <Text style={[s.chipTxt, pickSvcId === svc.id && { color: T.cardDark }]}>{svc.name}</Text>
-                    </TouchableOpacity>
-                  ))}
-                </ScrollView>
+                <Text style={s.fieldLbl}>YOUR STREAMING SERVICE</Text>
+                {playerSvcs.length === 0 ? (
+                  <Text style={[s.modalSub, { color: T.orange, marginTop: 6 }]}>⚠ Launch a streaming service first to license catalog.</Text>
+                ) : (
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 6 }} contentContainerStyle={{ gap: 8, paddingVertical: 4 }}>
+                    {playerSvcs.map(svc => {
+                      const active = pickSvcId === svc.id;
+                      return (
+                        <TouchableOpacity key={svc.id}
+                          style={[s.svcPickChip, active && { backgroundColor: T.cyan, borderColor: T.cyan }]}
+                          onPress={() => setPickSvcId(svc.id)}
+                          testID={`pick-svc-${svc.id}`}
+                        >
+                          <MaterialCommunityIcons name="play-circle" size={16} color={active ? T.cardDark : T.cyan} />
+                          <Text style={[s.svcPickTxt, active && { color: T.cardDark }]}>{svc.name}</Text>
+                          <Text style={[s.svcPickSub, active && { color: T.cardDark }]}>{svc.tiers.length} tiers · {svc.subscribers >= 1_000_000 ? (svc.subscribers / 1_000_000).toFixed(1) + 'M' : (svc.subscribers / 1000).toFixed(0) + 'K'} subs</Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </ScrollView>
+                )}
+                <Text style={[s.modalSub, { fontSize: 10, marginTop: 4 }]}>💡 Bulk packs default to ALL tiers. After signing, tap any title in your catalog to gate it to specific tiers (e.g., Premium+ only).</Text>
 
                 <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 14 }}>
                   <Text style={s.fieldLbl}>YEARS (1–10)</Text>
@@ -427,4 +441,7 @@ const s = StyleSheet.create({
   movieCheckRow: { flexDirection: 'row', alignItems: 'center', backgroundColor: T.cardDark, padding: 8, marginVertical: 2, borderRadius: 6, borderWidth: 1, borderColor: T.border },
   movieRowTitle: { color: T.text, fontSize: 13, fontWeight: '800' },
   movieRowSub: { color: T.textDim, fontSize: 11 },
+  svcPickChip: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: T.cardDark, paddingVertical: 10, paddingHorizontal: 14, borderRadius: 10, borderWidth: 2, borderColor: T.cyan },
+  svcPickTxt: { color: T.text, fontWeight: '900', fontSize: 13 },
+  svcPickSub: { color: T.textDim, fontSize: 11, fontWeight: '700' },
 });
