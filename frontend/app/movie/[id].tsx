@@ -174,6 +174,17 @@ export default function MovieDetail() {
                   <Text style={[s.actTxt, { color: T.green }]}>Add to {primarySvc.name}</Text>
                 </TouchableOpacity>
               ) : null}
+              {/* V30 — License IP (spin-offs) for owned movies — push to external agencies */}
+              {isOwn && m.status === 'released' ? (
+                <TouchableOpacity
+                  style={[s.actBtn, { borderColor: T.yellow }]}
+                  onPress={() => router.push({ pathname: '/external-ip', params: { tab: 'mine', listMovieId: m.id } })}
+                  testID="movie-act-license-ip"
+                >
+                  <MaterialCommunityIcons name="lock-open-variant" size={18} color={T.yellow} />
+                  <Text style={[s.actTxt, { color: T.yellow }]}>License IP (Spin-offs)</Text>
+                </TouchableOpacity>
+              ) : null}
               {/* License this single movie for streaming (rival-owned, released) — same negotiation flow as bulk catalog */}
               {!isOwn && m.status === 'released' && primarySvc ? (
                 <TouchableOpacity

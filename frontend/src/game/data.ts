@@ -590,6 +590,8 @@ const LICENSOR_TEMPLATES: { name: string; category: import('./types').IPCategory
   { name: 'Helios Records',      category: 'music' },
   { name: 'Northwind Books',     category: 'book' },
   { name: 'Crucible Studios',    category: 'video_game' },
+  { name: 'Streamline Networks', category: 'streaming' },
+  { name: 'Orbit Streaming',     category: 'streaming' },
 ];
 const IP_NAME_POOL: Record<import('./types').IPCategory, string[]> = {
   book:        ['The Crimson Mage', 'Galaxy Riders', 'The Last Lighthouse', 'Iron Veil', 'Forbidden Atlas', 'The Silent Empress'],
@@ -598,6 +600,7 @@ const IP_NAME_POOL: Record<import('./types').IPCategory, string[]> = {
   sports:      ['Global Football League', 'Continental Basketball', 'Velocity Cup', 'The Iron Run', 'World Cricket Series'],
   comic:       ['Quantum Dawn', 'Crimson Strike', 'Nightowl', 'The Aether Five', 'Lunar Sentinel'],
   music:       ['The Vermillion Tour', 'Echoes of August', 'Sapphire Choir', 'The Last Encore'],
+  streaming:   ['MidnightFlix', 'AuroraTV+', 'NebulaStream', 'PrismCast', 'NorthernLights+', 'Vault Premier'],
 };
 export function seedExternalLicensors(): { licensors: import('./types').ExternalLicensor[]; ips: import('./types').ExternalIP[] } {
   const licensors: import('./types').ExternalLicensor[] = LICENSOR_TEMPLATES.map(t => ({

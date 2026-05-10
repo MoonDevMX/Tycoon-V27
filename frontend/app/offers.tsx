@@ -11,10 +11,10 @@ import { uiAlert } from '../src/ui/ui-alert';
 import { LicenseOffer, FranchiseOffer, BulkCatalogOffer, IPCategory } from '../src/game/types';
 
 const CAT_LABEL: Record<IPCategory, string> = {
-  book: 'Book', video_game: 'Video Game', toy: 'Toy', sports: 'Sports', comic: 'Comic', music: 'Music',
+  book: 'Book', video_game: 'Video Game', toy: 'Toy', sports: 'Sports', comic: 'Comic', music: 'Music', streaming: 'Streaming Series',
 };
 const CAT_ICON: Record<IPCategory, string> = {
-  book: 'book-open-variant', video_game: 'gamepad-variant', toy: 'teddy-bear', sports: 'basketball', comic: 'book-multiple', music: 'music-circle',
+  book: 'book-open-variant', video_game: 'gamepad-variant', toy: 'teddy-bear', sports: 'basketball', comic: 'book-multiple', music: 'music-circle', streaming: 'play-network',
 };
 
 export default function OffersScreen() {

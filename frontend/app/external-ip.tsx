@@ -1,7 +1,7 @@
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Modal, TextInput } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useRouter, useLocalSearchParams } from 'expo-router';
+import { useState, useEffect } from 'react';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useGame } from '../src/game/state';
 import { T } from '../src/ui/theme';
@@ -10,23 +10,37 @@ import { uiAlert } from '../src/ui/ui-alert';
 import { IPCategory } from '../src/game/types';
 
 const CAT_LABEL: Record<IPCategory, string> = {
-  book: 'Book', video_game: 'Video Game', toy: 'Toy', sports: 'Sports', comic: 'Comic', music: 'Music',
+  book: 'Book', video_game: 'Video Game', toy: 'Toy', sports: 'Sports', comic: 'Comic', music: 'Music', streaming: 'Streaming Series',
 };
 const CAT_ICON: Record<IPCategory, string> = {
-  book: 'book-open-variant', video_game: 'gamepad-variant', toy: 'teddy-bear', sports: 'basketball', comic: 'book-multiple', music: 'music-circle',
+  book: 'book-open-variant', video_game: 'gamepad-variant', toy: 'teddy-bear', sports: 'basketball', comic: 'book-multiple', music: 'music-circle', streaming: 'play-network',
 };
 
 export default function ExternalIPPage() {
   const router = useRouter();
+  const params = useLocalSearchParams<{ tab?: string; listFranchiseId?: string; listMovieId?: string }>();
   const { state, acceptIPOffer, counterIPOffer, rejectIPOffer, createOutboundIPListing, acceptOutboundBid, rejectOutboundBid, counterOutboundBid } = useGame();
-  const [tab, setTab] = useState<'inbound' | 'outbound' | 'mine'>('inbound');
+  const [tab, setTab] = useState<'inbound' | 'outbound' | 'mine'>(params.tab === 'mine' ? 'mine' : params.tab === 'outbound' ? 'outbound' : 'inbound');
   const [counterId, setCounterId] = useState<string | null>(null);
   const [cFee, setCFee] = useState(''); const [cBO, setCBO] = useState(''); const [cMerch, setCMerch] = useState(''); const [cYears, setCYears] = useState(''); const [cPacks, setCPacks] = useState(''); const [cExcl, setCExcl] = useState(false); const [cSub, setCSub] = useState(false);
   const [listOpen, setListOpen] = useState(false);
   const [listFranchiseId, setListFranchiseId] = useState<string | null>(null);
+  const [listMovieId, setListMovieId] = useState<string | null>(null);
   const [listCategory, setListCategory] = useState<IPCategory>('video_game');
   const [listExclusivity, setListExclusivity] = useState(false);
   const [listSublicensable, setListSublicensable] = useState(false);
+  // V30 — Auto-open list modal when navigated from a franchise/movie page
+  useEffect(() => {
+    if (params.listFranchiseId) {
+      setListFranchiseId(params.listFranchiseId);
+      setListMovieId(null);
+      setListOpen(true);
+    } else if (params.listMovieId) {
+      setListMovieId(params.listMovieId);
+      setListFranchiseId(null);
+      setListOpen(true);
+    }
+  }, [params.listFranchiseId, params.listMovieId]);
   // Outbound bid counter modal
   const [bidCounterId, setBidCounterId] = useState<string | null>(null);
   const [bcFee, setBcFee] = useState('');
@@ -311,27 +325,40 @@ export default function ExternalIPPage() {
         </View>
       </Modal>
 
-      {/* List franchise modal */}
+      {/* List franchise / movie modal */}
       <Modal visible={listOpen} transparent animationType="slide" onRequestClose={() => setListOpen(false)}>
         <View style={s.modalBg}>
           <View style={s.modalCard}>
-            <Text style={s.modalTitle}>List a Franchise</Text>
-            <Text style={s.modalSub}>Pick a franchise + spin-off category. External agencies will bid.</Text>
-            <Text style={s.fieldLbl}>FRANCHISE</Text>
-            <ScrollView style={{ maxHeight: 180 }}>
-              {myFranchises.length === 0 ? <Text style={s.empty}>You don't own any franchises yet.</Text> :
-                myFranchises.map(f => (
-                  <TouchableOpacity key={f.id} style={[s.frRow, listFranchiseId === f.id && { borderColor: T.cyan }]} onPress={() => setListFranchiseId(f.id)} testID={`list-fr-${f.id}`}>
-                    <Text style={s.frTxt}>{f.name}</Text>
-                    <Text style={s.frSub}>Pop {f.popularity}/100</Text>
-                  </TouchableOpacity>
-                ))}
-            </ScrollView>
+            <Text style={s.modalTitle}>{listMovieId ? 'List a Movie IP' : 'List a Franchise'}</Text>
+            <Text style={s.modalSub}>{listMovieId ? `Push this single film as IP to external agencies. They'll bid based on box office, popularity, awards.` : 'Pick a franchise + spin-off category. External agencies will bid.'}</Text>
+            {listMovieId ? (
+              <>
+                <Text style={s.fieldLbl}>MOVIE</Text>
+                <View style={[s.frRow, { borderColor: T.cyan }]}>
+                  <Text style={s.frTxt}>{state.movies.find(m => m.id === listMovieId)?.title || '—'}</Text>
+                  <Text style={s.frSub}>BO ${state.movies.find(m => m.id === listMovieId)?.boxOffice.toFixed(2)}B</Text>
+                </View>
+              </>
+            ) : (
+              <>
+                <Text style={s.fieldLbl}>FRANCHISE</Text>
+                <ScrollView style={{ maxHeight: 180 }}>
+                  {myFranchises.length === 0 ? <Text style={s.empty}>You don't own any franchises yet.</Text> :
+                    myFranchises.map(f => (
+                      <TouchableOpacity key={f.id} style={[s.frRow, listFranchiseId === f.id && { borderColor: T.cyan }]} onPress={() => setListFranchiseId(f.id)} testID={`list-fr-${f.id}`}>
+                        <Text style={s.frTxt}>{f.name}</Text>
+                        <Text style={s.frSub}>Pop {f.popularity}/100</Text>
+                      </TouchableOpacity>
+                    ))}
+                </ScrollView>
+              </>
+            )}
             <Text style={s.fieldLbl}>SPIN-OFF CATEGORY</Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 6 }}>
-              {(['book', 'video_game', 'toy', 'sports', 'comic', 'music'] as IPCategory[]).map(c => (
+              {(['book', 'video_game', 'toy', 'sports', 'comic', 'music', 'streaming'] as IPCategory[]).map(c => (
                 <TouchableOpacity key={c} style={[s.chip, listCategory === c && { backgroundColor: T.cyan, borderColor: T.cyan }]} onPress={() => setListCategory(c)} testID={`list-cat-${c}`}>
-                  <Text style={[s.chipTxt, listCategory === c && { color: T.cardDark }]}>{CAT_LABEL[c]}</Text>
+                  <MaterialCommunityIcons name={CAT_ICON[c] as any} size={12} color={listCategory === c ? T.cardDark : T.text} />
+                  <Text style={[s.chipTxt, listCategory === c && { color: T.cardDark }, { marginLeft: 4 }]}>{CAT_LABEL[c]}</Text>
                 </TouchableOpacity>
               ))}
             </ScrollView>
@@ -355,13 +382,19 @@ export default function ExternalIPPage() {
               </TouchableOpacity>
             </View>
             <TouchableOpacity style={[s.btn, { backgroundColor: T.green, marginTop: 16 }]} onPress={() => {
-              if (!listFranchiseId) { uiAlert('Pick a franchise', 'Select one first.'); return; }
-              const r = createOutboundIPListing({ sourceFranchiseId: listFranchiseId, category: listCategory, exclusivity: listExclusivity, sublicensable: listSublicensable });
-              if (r.error) uiAlert('Failed', r.error); else { setListOpen(false); setListFranchiseId(null); setListExclusivity(false); setListSublicensable(false); }
+              if (!listMovieId && !listFranchiseId) { uiAlert('Pick something', 'Select a franchise or movie first.'); return; }
+              const r = createOutboundIPListing({
+                sourceFranchiseId: listFranchiseId || undefined,
+                sourceMovieId: listMovieId || undefined,
+                category: listCategory,
+                exclusivity: listExclusivity,
+                sublicensable: listSublicensable,
+              });
+              if (r.error) uiAlert('Failed', r.error); else { setListOpen(false); setListFranchiseId(null); setListMovieId(null); setListExclusivity(false); setListSublicensable(false); }
             }} testID="confirm-listing">
-              <Text style={s.btnTxt}>LIST FRANCHISE</Text>
+              <Text style={s.btnTxt}>LIST {listMovieId ? 'MOVIE' : 'FRANCHISE'}</Text>
             </TouchableOpacity>
-            <TouchableOpacity style={[s.btn, { backgroundColor: T.card }]} onPress={() => setListOpen(false)}>
+            <TouchableOpacity style={[s.btn, { backgroundColor: T.card }]} onPress={() => { setListOpen(false); setListMovieId(null); }}>
               <Text style={s.btnTxt}>Cancel</Text>
             </TouchableOpacity>
           </View>

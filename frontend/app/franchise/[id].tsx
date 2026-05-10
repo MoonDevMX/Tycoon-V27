@@ -149,7 +149,7 @@ export default function FranchiseDetail() {
               ))}
             </View>
             <SectionHeader title="Trade" />
-            <View style={[s.btns, { padding: 12 }]}>
+            <View style={[s.btns, { padding: 12, gap: 8 }]}>
               <TouchableOpacity
                 style={[s.btn, { backgroundColor: T.cardDark, borderColor: T.green, flex: 1 }]}
                 onPress={startSell}
@@ -158,6 +158,16 @@ export default function FranchiseDetail() {
                 <MaterialCommunityIcons name="cash-multiple" size={24} color={T.green} />
                 <Text style={[s.btnT, { color: T.green }]}>Sell to AI</Text>
                 <Text style={s.btnSub}>Est. value ~${fairValue.toFixed(2)}B</Text>
+              </TouchableOpacity>
+              {/* V30 — License IP outbound (book/game/toy/streaming series spin-offs) */}
+              <TouchableOpacity
+                style={[s.btn, { backgroundColor: T.cardDark, borderColor: T.yellow, flex: 1 }]}
+                onPress={() => router.push({ pathname: '/external-ip', params: { tab: 'mine', listFranchiseId: franchise.id } })}
+                testID="franchise-license-ip-btn"
+              >
+                <MaterialCommunityIcons name="lock-open-variant" size={24} color={T.yellow} />
+                <Text style={[s.btnT, { color: T.yellow }]}>License IP (Spin-offs)</Text>
+                <Text style={s.btnSub}>Book / Game / Toy / Comic / Music / Streaming series. Choose exclusive or open.</Text>
               </TouchableOpacity>
             </View>
           </>
@@ -219,14 +229,33 @@ export default function FranchiseDetail() {
           const myListings = (state.outboundIPListings || []).filter(l => l.sourceFranchiseId === franchise.id);
           const allBids = (state.outboundIPBids || []).filter(b => myListings.some(l => l.id === b.listingId));
           const acceptedBids = allBids.filter(b => b.status === 'accepted');
-          const CAT_LABEL: Record<string, string> = { book: 'Book', video_game: 'Video Game', toy: 'Toy', sports: 'Sports', comic: 'Comic', music: 'Music' };
-          const CAT_ICON: Record<string, string> = { book: 'book-open-page-variant', video_game: 'gamepad-variant', toy: 'teddy-bear', sports: 'basketball', comic: 'star-shooting', music: 'music' };
+          const CAT_LABEL: Record<string, string> = { book: 'Book', video_game: 'Video Game', toy: 'Toy', sports: 'Sports', comic: 'Comic', music: 'Music', streaming: 'Streaming Series' };
+          const CAT_ICON: Record<string, string> = { book: 'book-open-page-variant', video_game: 'gamepad-variant', toy: 'teddy-bear', sports: 'basketball', comic: 'star-shooting', music: 'music', streaming: 'play-network' };
           if (myListings.length === 0) return null;
+          const openListings = myListings.filter(l => l.status === 'open');
           return (
             <>
-              <SectionHeader title={`IP Licensing History · ${acceptedBids.length} deal${acceptedBids.length !== 1 ? 's' : ''}`} />
+              <SectionHeader title={`IP Licensing History · ${acceptedBids.length} closed · ${openListings.length} open`} />
+              {/* Open listings — show pending bids count */}
+              {openListings.map(l => {
+                const bidsForListing = (state.outboundIPBids || []).filter(b => b.listingId === l.id && b.status === 'pending');
+                return (
+                  <View key={l.id} style={[s.ipHistRow, { borderColor: T.yellow }]}>
+                    <View style={[s.ipHistIcon, { backgroundColor: T.yellow }]}>
+                      <MaterialCommunityIcons name={CAT_ICON[l.category] as any} size={18} color={T.cardDark} />
+                    </View>
+                    <View style={{ flex: 1, paddingHorizontal: 8 }}>
+                      <Text style={s.ipHistTitle}>{CAT_LABEL[l.category]} {l.exclusivity ? '· EXCLUSIVE' : ''} {l.sublicensable ? '· Sublic' : ''}</Text>
+                      <Text style={s.ipHistSub}>Listed W{l.createdWeek}/Y{l.createdYear} · {bidsForListing.length} pending bid{bidsForListing.length !== 1 ? 's' : ''}</Text>
+                    </View>
+                    <TouchableOpacity onPress={() => router.push('/external-ip')} style={[s.ipHistTag, { backgroundColor: T.yellow }]} testID={`view-listing-${l.id}`}>
+                      <Text style={s.ipHistTagTxt}>VIEW</Text>
+                    </TouchableOpacity>
+                  </View>
+                );
+              })}
               {acceptedBids.length === 0 ? (
-                <Text style={[s.sub, { padding: 12, fontStyle: 'italic' }]}>No spin-off deals closed yet. {myListings.filter(l => l.status === 'open').length} open listing{myListings.filter(l => l.status === 'open').length !== 1 ? 's' : ''} awaiting bids.</Text>
+                openListings.length === 0 ? <Text style={[s.sub, { padding: 12, fontStyle: 'italic' }]}>No spin-off deals closed yet.</Text> : null
               ) : (
                 acceptedBids.map(b => {
                   const list = myListings.find(l => l.id === b.listingId);
