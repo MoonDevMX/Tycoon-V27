@@ -943,6 +943,23 @@ export function removeMovieFromStreaming(state: GameState, serviceId: string, mo
   return { state: { ...state, streamingServices: services, movies } };
 }
 
+// V25.2 — Edit tier access on a LICENSED-IN movie (different from catalog ownership).
+// Updates the `tierIds` array on the LicensedMovie record itself. Empty array = all tiers.
+export function setLicensedMovieTierAccess(state: GameState, serviceId: string, movieId: string, tierIds: string[]): { state: GameState; error?: string } {
+  const svcIdx = (state.streamingServices || []).findIndex(s => s.id === serviceId && s.studioId === state.player.id);
+  if (svcIdx < 0) return { state, error: 'Service not found.' };
+  const cur = state.streamingServices[svcIdx];
+  const lic = (cur.licensedMovies || []).find(l => l.movieId === movieId);
+  if (!lic) return { state, error: 'Licensed title not found in this service.' };
+  const allTiers = tierIds.length === 0 || tierIds.length >= cur.tiers.length;
+  const services = state.streamingServices.slice();
+  services[svcIdx] = {
+    ...cur,
+    licensedMovies: (cur.licensedMovies || []).map(l => l.movieId === movieId ? { ...l, tierIds: allTiers ? [] : [...tierIds] } : l),
+  };
+  return { state: { ...state, streamingServices: services } };
+}
+
 // ---------- Talent Hire/Fire Operations ----------
 
 // Calculate what a talent expects for a contract based on fame, skill, movies
@@ -2969,7 +2986,7 @@ export function counterIPOffer(state: GameState, offerId: string, counter: { fee
       merchPercent: +((newTerms.merchPercent + playerFairMerch) / 2).toFixed(1),
     };
     offers[offerIdx] = { ...offer, ...aiCounter, status: 'pending', round: offer.round + 2, lastActor: 'from', history: [...offer.history, { actor: 'to', priceB: newTerms.feeM / 1000, week: state.week, year: state.year }, { actor: 'from', priceB: aiCounter.feeM / 1000, week: state.week, year: state.year }] };
-    return { state: { ...state, externalIPOffers: offers } };
+    return { state: { ...state, externalIPOffers: offers, newsLog: [{ week: state.week, year: state.year, text: `↩ ${ip.name} licensor counters: $${aiCounter.feeM.toFixed(1)}M / ${aiCounter.boPercent.toFixed(1)}% BO / ${aiCounter.merchPercent.toFixed(1)}% merch / ${newTerms.years}y / ${newTerms.packs} packs.` }, ...state.newsLog].slice(0, 100) } };
   }
 }
 

@@ -13,6 +13,13 @@ function notify(title: string, msg: string) {
   else Alert.alert(title, msg);
 }
 
+const PRESETS: { key: string; label: string; icon: string; channels: string[] }[] = [
+  { key: 'mass', label: 'Mass Market', icon: 'broadcast', channels: ['network_tv', 'cable', 'internet', 'trailers_big', 'billboards'] },
+  { key: 'youth', label: 'Youth/Online', icon: 'cellphone', channels: ['internet', 'own_streaming', 'cable', 'promotions'] },
+  { key: 'prestige', label: 'Prestige/Adult', icon: 'newspaper-variant', channels: ['newspaper', 'magazine', 'radio', 'billboards', 'trailers_medium'] },
+  { key: 'niche', label: 'Niche/Cult', icon: 'target', channels: ['magazine', 'promotions', 'trailers_tiny', 'internet'] },
+];
+
 export default function MarketingAlloc() {
   const router = useRouter();
   const { movieId } = useLocalSearchParams<{ movieId: string }>();
@@ -23,26 +30,19 @@ export default function MarketingAlloc() {
 
   useEffect(() => {
     if (movie) {
-      // Init from saved allocation OR even split across all channels
-      if (movie.marketingAllocation) {
-        setAlloc({ ...movie.marketingAllocation });
-      } else {
-        // Suggest a sensible default: spread across mass channels
-        const def: Record<string, number> = {};
-        const defaults = ['network_tv', 'cable', 'internet', 'trailers_medium', 'billboards', 'radio'];
-        const each = movie.marketingBudget / defaults.length;
-        defaults.forEach(k => { def[k] = +each.toFixed(2); });
-        setAlloc(def);
-      }
+      if (movie.marketingAllocation) setAlloc({ ...movie.marketingAllocation });
+      else applyPreset('mass');
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [movie?.id]);
 
   const totalAlloc = Object.values(alloc).reduce((a, b) => a + (b || 0), 0);
-  const remaining = movie ? +(movie.marketingBudget - totalAlloc).toFixed(2) : 0;
+  const budget = movie?.marketingBudget || 0;
+  const remaining = +(budget - totalAlloc).toFixed(2);
   const efficiency = computeMarketingEfficiency(alloc, state?.audience || []);
   const efficiencyPct = ((efficiency - 1) * 100).toFixed(1);
 
-  // Age band breakdown: weighted reach by audience composition (always called — pre-return)
+  // Reach by age band
   const reachByAge = useMemo(() => {
     const totals: Record<AgeBand, number> = { young: 0, adult: 0, mid: 0, senior: 0 };
     if (!state) return totals;
@@ -59,6 +59,46 @@ export default function MarketingAlloc() {
     return totals;
   }, [alloc, state?.audience]);
 
+  function applyPreset(key: string) {
+    if (!movie) return;
+    const preset = PRESETS.find(p => p.key === key);
+    if (!preset) return;
+    const each = +(movie.marketingBudget / preset.channels.length).toFixed(1);
+    const next: Record<string, number> = {};
+    preset.channels.forEach(ck => { next[ck] = each; });
+    setAlloc(next);
+  }
+
+  function rebalanceEvenly() {
+    if (!movie) return;
+    const used = Object.entries(alloc).filter(([, v]) => v > 0);
+    if (used.length === 0) return;
+    const each = +(movie.marketingBudget / used.length).toFixed(1);
+    const next: Record<string, number> = {};
+    used.forEach(([k]) => { next[k] = each; });
+    setAlloc(next);
+  }
+
+  function setChannel(key: string, val: number) {
+    setAlloc(prev => {
+      const v = Math.max(0, Math.min(budget, +val.toFixed(1)));
+      const copy = { ...prev };
+      if (v <= 0) delete copy[key];
+      else copy[key] = v;
+      return copy;
+    });
+  }
+
+  function bump(key: string, delta: number) {
+    const cur = alloc[key] || 0;
+    setChannel(key, cur + delta);
+  }
+
+  function maxOut(key: string) {
+    const cur = alloc[key] || 0;
+    setChannel(key, cur + remaining);
+  }
+
   if (!state) return null;
   if (!movie) return (
     <SafeAreaView style={s.container} edges={['top', 'bottom']}>
@@ -68,59 +108,69 @@ export default function MarketingAlloc() {
   );
 
   const maxReach = Math.max(0.01, ...Object.values(reachByAge));
-
-  const adjust = (key: string, delta: number) => {
-    setAlloc(prev => {
-      const cur = prev[key] || 0;
-      const next = Math.max(0, +(cur + delta).toFixed(1));
-      return { ...prev, [key]: next };
-    });
-  };
+  const overBudget = totalAlloc > budget + 0.01;
+  const incrementSize = budget >= 80 ? 5 : budget >= 30 ? 2 : 1;
 
   const save = () => {
-    if (totalAlloc > movie.marketingBudget + 0.01) {
-      notify('Over budget', `Total $${totalAlloc.toFixed(1)}M exceeds budget $${movie.marketingBudget}M.`);
-      return;
-    }
+    if (overBudget) { notify('Over budget', `Total $${totalAlloc.toFixed(1)}M exceeds budget $${budget}M.`); return; }
     const r = setMarketingAllocation(movie.id, alloc);
     if (r.error) notify('Cannot save', r.error);
-    else { notify('Saved', `Marketing plan stored. Efficiency: ${efficiency >= 1 ? '+' : ''}${efficiencyPct}%`); router.back(); }
+    else { notify('Saved', `Marketing plan stored. Efficiency: ${efficiency >= 1 ? '+' : ''}${efficiencyPct}% Opening BO`); router.back(); }
   };
 
   return (
     <SafeAreaView style={s.container} edges={['top', 'bottom']}>
       <TopBar title="Marketing Plan" onBack={() => router.back()} onHome={() => router.replace('/dashboard')} />
-      <ScrollView contentContainerStyle={{ padding: 12, paddingBottom: 100 }}>
+      <ScrollView contentContainerStyle={{ padding: 12, paddingBottom: 120 }}>
         {/* Header card */}
         <View style={s.header}>
           <IconTile icon={movie.iconKey} color={movie.iconBg} size={56} />
           <View style={{ flex: 1, paddingHorizontal: 10 }}>
             <Text style={s.title} numberOfLines={1}>{movie.title}</Text>
-            <Text style={s.sub}>{movie.brand} · {movie.genre} · Budget ${movie.marketingBudget}M</Text>
+            <Text style={s.sub}>{movie.brand} · {movie.genre} · ${budget}M budget</Text>
           </View>
         </View>
 
-        {/* Summary panel */}
-        <View style={s.summary}>
-          <View style={s.sumRow}>
-            <Text style={s.sumLbl}>ALLOCATED</Text>
-            <Text style={[s.sumVal, totalAlloc > movie.marketingBudget && { color: T.red }]}>
-              ${totalAlloc.toFixed(1)}M / ${movie.marketingBudget}M
+        {/* Big budget summary card */}
+        <View style={[s.summary, overBudget && { borderColor: T.red }]}>
+          <View style={s.bigBudgetRow}>
+            <Text style={s.bigBudgetLbl}>BUDGET</Text>
+            <Text style={[s.bigBudgetVal, { color: overBudget ? T.red : remaining < 0.5 ? T.yellow : T.green }]}>
+              ${remaining.toFixed(1)}M left
             </Text>
           </View>
-          <View style={s.sumRow}>
-            <Text style={s.sumLbl}>REMAINING</Text>
-            <Text style={[s.sumVal, { color: remaining >= 0 ? T.green : T.red }]}>${remaining.toFixed(1)}M</Text>
+          {/* Budget bar */}
+          <View style={s.budgetBar}>
+            <View style={[s.budgetFill, { width: `${Math.min(100, (totalAlloc / budget) * 100)}%`, backgroundColor: overBudget ? T.red : T.cyan }]} />
           </View>
-          <View style={s.sumRow}>
-            <Text style={s.sumLbl}>EFFICIENCY</Text>
-            <Text style={[s.sumVal, { color: efficiency >= 1.05 ? T.green : efficiency >= 0.95 ? T.cyan : T.orange }]}>
+          <View style={s.budgetMeta}>
+            <Text style={s.budgetMetaTxt}>${totalAlloc.toFixed(1)}M / ${budget}M allocated</Text>
+            <Text style={[s.budgetMetaTxt, { color: efficiency >= 1.05 ? T.green : efficiency >= 0.95 ? T.cyan : T.orange }]}>
               {efficiency >= 1 ? '+' : ''}{efficiencyPct}% Opening BO
             </Text>
           </View>
         </View>
 
-        {/* Age band reach */}
+        {/* Quick Presets */}
+        <Text style={s.sectionTitle}>Quick Presets</Text>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingVertical: 4 }}>
+          {PRESETS.map(p => (
+            <TouchableOpacity key={p.key} style={s.presetChip} onPress={() => applyPreset(p.key)} testID={`preset-${p.key}`}>
+              <MaterialCommunityIcons name={p.icon as any} size={16} color={T.yellow} />
+              <Text style={s.presetTxt}>{p.label}</Text>
+            </TouchableOpacity>
+          ))}
+          <TouchableOpacity style={[s.presetChip, { borderColor: T.cyan }]} onPress={rebalanceEvenly} testID="preset-rebalance">
+            <MaterialCommunityIcons name="scale-balance" size={16} color={T.cyan} />
+            <Text style={[s.presetTxt, { color: T.cyan }]}>Re-balance</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={[s.presetChip, { borderColor: T.red }]} onPress={() => setAlloc({})} testID="preset-clear">
+            <MaterialCommunityIcons name="close-circle-outline" size={16} color={T.red} />
+            <Text style={[s.presetTxt, { color: T.red }]}>Clear</Text>
+          </TouchableOpacity>
+        </ScrollView>
+
+        {/* Age reach */}
         <Text style={s.sectionTitle}>Reach by Age Band</Text>
         <View style={s.ageBlock}>
           {([
@@ -143,38 +193,55 @@ export default function MarketingAlloc() {
         </View>
 
         {/* Channels */}
-        <Text style={s.sectionTitle}>Marketing Channels</Text>
+        <Text style={s.sectionTitle}>Channels — increments of ${incrementSize}M</Text>
         {MARKETING_CHANNELS.map(ch => {
           const spent = alloc[ch.key] || 0;
+          const pct = budget > 0 ? (spent / budget) * 100 : 0;
+          const active = spent > 0;
           return (
-            <View key={ch.key} style={[s.chRow, spent > 0 && { borderColor: T.cyan }]}>
-              <MaterialCommunityIcons name={ch.icon as any} size={26} color={spent > 0 ? T.cyan : T.textMute} />
-              <View style={{ flex: 1, paddingHorizontal: 8 }}>
-                <Text style={s.chLbl}>{ch.label}</Text>
-                <Text style={s.chDesc}>{ch.desc}</Text>
-                <View style={s.miniReachRow}>
-                  {(['young', 'adult', 'mid', 'senior'] as AgeBand[]).map(ab => (
-                    <View key={ab} style={[s.miniReachDot, { opacity: ch.reach[ab] }]}>
-                      <Text style={s.miniReachT}>{ab === 'young' ? '18-29' : ab === 'adult' ? '30-39' : ab === 'mid' ? '40-59' : '60+'}</Text>
-                    </View>
-                  ))}
+            <View key={ch.key} style={[s.chCard, active && { borderColor: T.cyan, backgroundColor: T.cardDark }]}>
+              <View style={s.chHead}>
+                <MaterialCommunityIcons name={ch.icon as any} size={22} color={active ? T.cyan : T.textMute} />
+                <View style={{ flex: 1, paddingHorizontal: 8 }}>
+                  <Text style={s.chLbl}>{ch.label}</Text>
+                  <Text style={s.chDesc} numberOfLines={1}>{ch.desc}</Text>
                 </View>
+                <Text style={[s.chSpent, { color: active ? T.cyan : T.textMute }]}>${spent.toFixed(1)}M</Text>
               </View>
-              <View style={s.chControls}>
-                <TouchableOpacity style={s.chBtn} onPress={() => adjust(ch.key, -1)} disabled={spent <= 0} testID={`ch-${ch.key}-dec`}>
-                  <MaterialCommunityIcons name="minus" size={16} color={spent > 0 ? T.text : T.textMute} />
+              {/* Visual fill bar */}
+              <View style={s.chBar}>
+                <View style={[s.chFill, { width: `${pct}%`, backgroundColor: active ? T.cyan : T.textMute }]} />
+              </View>
+              {/* Reach age chips */}
+              <View style={s.miniReachRow}>
+                {(['young', 'adult', 'mid', 'senior'] as AgeBand[]).map(ab => (
+                  <View key={ab} style={[s.reachPill, { opacity: 0.4 + ch.reach[ab] * 0.6 }]}>
+                    <Text style={s.reachPillTxt}>{ab === 'young' ? '18-29' : ab === 'adult' ? '30-39' : ab === 'mid' ? '40-59' : '60+'} {(ch.reach[ab] * 100).toFixed(0)}</Text>
+                  </View>
+                ))}
+              </View>
+              {/* Big control row */}
+              <View style={s.chCtrlRow}>
+                <TouchableOpacity style={[s.chCtrlBtn, { backgroundColor: T.red }]} onPress={() => setChannel(ch.key, 0)} disabled={spent <= 0} testID={`ch-${ch.key}-zero`}>
+                  <MaterialCommunityIcons name="close" size={14} color={T.cardDark} />
                 </TouchableOpacity>
-                <Text style={s.chSpent}>${spent.toFixed(1)}M</Text>
-                <TouchableOpacity style={s.chBtn} onPress={() => adjust(ch.key, +1)} disabled={remaining < 1} testID={`ch-${ch.key}-inc`}>
-                  <MaterialCommunityIcons name="plus" size={16} color={remaining >= 1 ? T.green : T.textMute} />
+                <TouchableOpacity style={[s.chCtrlBtn, { backgroundColor: T.orange }]} onPress={() => bump(ch.key, -incrementSize)} disabled={spent <= 0} testID={`ch-${ch.key}-dec`}>
+                  <Text style={s.chCtrlTxt}>-{incrementSize}</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={[s.chCtrlBtn, { backgroundColor: T.green }]} onPress={() => bump(ch.key, +incrementSize)} disabled={remaining < incrementSize} testID={`ch-${ch.key}-inc`}>
+                  <Text style={s.chCtrlTxt}>+{incrementSize}</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={[s.chCtrlBtn, { backgroundColor: T.yellow }]} onPress={() => maxOut(ch.key)} disabled={remaining <= 0} testID={`ch-${ch.key}-max`}>
+                  <Text style={[s.chCtrlTxt, { color: T.cardDark, fontSize: 9 }]}>MAX +${remaining.toFixed(0)}</Text>
                 </TouchableOpacity>
               </View>
             </View>
           );
         })}
 
-        <TouchableOpacity style={[s.saveBtn, totalAlloc > movie.marketingBudget && { opacity: 0.5 }]}
-          onPress={save} disabled={totalAlloc > movie.marketingBudget} testID="save-marketing-btn">
+        <TouchableOpacity style={[s.saveBtn, overBudget && { opacity: 0.5 }]}
+          onPress={save} disabled={overBudget} testID="save-marketing-btn">
+          <MaterialCommunityIcons name="content-save" size={18} color={T.cardDark} />
           <Text style={s.saveTxt}>SAVE MARKETING PLAN</Text>
         </TouchableOpacity>
         <Text style={s.note}>Higher efficiency = more opening box office. Channels matched to your audience age mix yield up to +15% opening.</Text>
@@ -189,27 +256,43 @@ const s = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', backgroundColor: T.cardDark, padding: 10, borderRadius: 10, borderWidth: 2, borderColor: T.border, marginBottom: 10 },
   title: { color: T.text, fontWeight: '900', fontSize: 16 },
   sub: { color: T.textDim, fontSize: 12, marginTop: 2 },
-  summary: { backgroundColor: T.cardDark, padding: 12, borderRadius: 10, marginBottom: 12, borderWidth: 2, borderColor: T.border, gap: 6 },
-  sumRow: { flexDirection: 'row', justifyContent: 'space-between' },
-  sumLbl: { color: T.textDim, fontWeight: '800', fontSize: 11 },
-  sumVal: { color: T.text, fontWeight: '900', fontSize: 14 },
-  sectionTitle: { color: T.cyan, fontWeight: '900', fontSize: 13, marginTop: 14, marginBottom: 6, letterSpacing: 1 },
+
+  summary: { backgroundColor: T.cardDark, padding: 14, borderRadius: 12, marginBottom: 12, borderWidth: 2, borderColor: T.border, gap: 8 },
+  bigBudgetRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  bigBudgetLbl: { color: T.textDim, fontWeight: '900', fontSize: 12, letterSpacing: 1 },
+  bigBudgetVal: { fontWeight: '900', fontSize: 22 },
+  budgetBar: { height: 14, backgroundColor: T.bg, borderRadius: 7, overflow: 'hidden', borderWidth: 1, borderColor: T.border },
+  budgetFill: { height: '100%' },
+  budgetMeta: { flexDirection: 'row', justifyContent: 'space-between' },
+  budgetMetaTxt: { color: T.textDim, fontSize: 12, fontWeight: '700' },
+
+  sectionTitle: { color: T.cyan, fontWeight: '900', fontSize: 12, marginTop: 14, marginBottom: 6, letterSpacing: 1 },
+
+  presetChip: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: T.cardDark, paddingVertical: 8, paddingHorizontal: 12, borderRadius: 8, borderWidth: 2, borderColor: T.yellow },
+  presetTxt: { color: T.yellow, fontWeight: '900', fontSize: 12 },
+
   ageBlock: { backgroundColor: T.cardDark, padding: 10, borderRadius: 10, gap: 6, borderWidth: 1, borderColor: T.border },
   ageRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   ageLbl: { color: T.text, fontSize: 12, fontWeight: '700', width: 50 },
   ageBar: { flex: 1, height: 10, backgroundColor: T.bg, borderRadius: 5, overflow: 'hidden' },
   ageFill: { height: '100%', backgroundColor: T.magenta, borderRadius: 5 },
   ageVal: { color: T.textDim, fontSize: 11, fontWeight: '700', minWidth: 36, textAlign: 'right' },
-  chRow: { flexDirection: 'row', alignItems: 'center', backgroundColor: T.cardDark, padding: 10, borderRadius: 10, marginBottom: 6, borderWidth: 2, borderColor: T.border },
+
+  chCard: { backgroundColor: T.bg, padding: 10, borderRadius: 10, marginBottom: 8, borderWidth: 2, borderColor: T.border },
+  chHead: { flexDirection: 'row', alignItems: 'center' },
   chLbl: { color: T.text, fontWeight: '900', fontSize: 13 },
-  chDesc: { color: T.textDim, fontSize: 11, marginTop: 2 },
-  miniReachRow: { flexDirection: 'row', gap: 4, marginTop: 4 },
-  miniReachDot: { backgroundColor: T.magenta, borderRadius: 8, paddingHorizontal: 5, paddingVertical: 1 },
-  miniReachT: { color: T.cardDark, fontSize: 8, fontWeight: '900' },
-  chControls: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  chBtn: { width: 28, height: 28, borderRadius: 6, backgroundColor: T.bg, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: T.border },
-  chSpent: { color: T.text, fontWeight: '900', fontSize: 12, minWidth: 50, textAlign: 'center' },
-  saveBtn: { backgroundColor: T.green, padding: 14, borderRadius: 12, alignItems: 'center', marginTop: 14, borderWidth: 2, borderColor: T.border },
+  chDesc: { color: T.textDim, fontSize: 11 },
+  chSpent: { fontWeight: '900', fontSize: 14, minWidth: 60, textAlign: 'right' },
+  chBar: { height: 5, backgroundColor: T.cardDark, borderRadius: 3, marginTop: 6, overflow: 'hidden' },
+  chFill: { height: '100%' },
+  miniReachRow: { flexDirection: 'row', gap: 4, marginTop: 6, flexWrap: 'wrap' },
+  reachPill: { backgroundColor: T.magenta, borderRadius: 6, paddingHorizontal: 5, paddingVertical: 1 },
+  reachPillTxt: { color: T.cardDark, fontSize: 9, fontWeight: '900' },
+  chCtrlRow: { flexDirection: 'row', gap: 4, marginTop: 8 },
+  chCtrlBtn: { flex: 1, height: 32, borderRadius: 6, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: T.border },
+  chCtrlTxt: { color: T.cardDark, fontWeight: '900', fontSize: 12 },
+
+  saveBtn: { flexDirection: 'row', backgroundColor: T.green, padding: 14, borderRadius: 12, alignItems: 'center', justifyContent: 'center', gap: 6, marginTop: 14, borderWidth: 2, borderColor: T.border },
   saveTxt: { color: T.cardDark, fontWeight: '900', fontSize: 15 },
   note: { color: T.textDim, fontSize: 11, textAlign: 'center', padding: 12, fontStyle: 'italic' },
 });

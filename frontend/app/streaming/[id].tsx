@@ -30,7 +30,7 @@ function fmtSubs(n: number): string {
 export default function StreamingDetail() {
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { state, updateStreamingService, deleteStreamingService, addMovieToStreaming, setMovieTierAccess, removeMovieFromStreaming, licenseMovieToStreaming, negotiateMovieLicense, renewLicense } = useGame();
+  const { state, updateStreamingService, deleteStreamingService, addMovieToStreaming, setMovieTierAccess, setLicensedMovieTierAccess, removeMovieFromStreaming, licenseMovieToStreaming, negotiateMovieLicense, renewLicense } = useGame();
   const [editingService, setEditingService] = useState(false);
   const [draftName, setDraftName] = useState('');
   const [draftIsExclusive, setDraftIsExclusive] = useState(false);
@@ -51,6 +51,8 @@ export default function StreamingDetail() {
   // Per-movie tier picker for EDITING tier access on existing catalog movies
   const [editTierMovieId, setEditTierMovieId] = useState<string | null>(null);
   const [editTierIds, setEditTierIds] = useState<string[]>([]);
+  const [editLicTierMovieId, setEditLicTierMovieId] = useState<string | null>(null);
+  const [editLicTierIds, setEditLicTierIds] = useState<string[]>([]);
 
   const svc = useMemo(() => state ? (state.streamingServices || []).find(s => s.id === id) : null, [state, id]);
   const studio = useMemo(() => state && svc ? [state.player, ...state.rivals].find(st => st.id === svc.studioId) : null, [state, svc]);
@@ -385,10 +387,20 @@ export default function StreamingDetail() {
                   const isEarly = wksLeft > totalWks / 2;
                   return (
                     <View key={l.movieId} style={s.licensedRow}>
-                      <View style={{ flex: 1 }}>
+                      <TouchableOpacity
+                        style={{ flex: 1 }}
+                        onPress={() => {
+                          setEditLicTierMovieId(l.movieId);
+                          setEditLicTierIds(l.tierIds && l.tierIds.length ? [...l.tierIds] : svc.tiers.map(t => t.id));
+                        }}
+                        testID={`edit-lic-tier-${l.movieId}`}
+                      >
                         <Text style={s.licensedTitle} numberOfLines={1}>{m.title}</Text>
-                        <Text style={s.licensedExp}>{wksLeft}w left · {l.tierIds.length || 'all'} tiers · paid ${l.feePaid.toFixed(1)}M</Text>
-                      </View>
+                        <Text style={s.licensedExp}>
+                          {wksLeft}w left · {l.tierIds && l.tierIds.length ? `${l.tierIds.length} tier${l.tierIds.length > 1 ? 's' : ''}` : 'all tiers'} · paid ${l.feePaid.toFixed(1)}M
+                          <Text style={{ color: T.cyan }}>  ⚙ Edit</Text>
+                        </Text>
+                      </TouchableOpacity>
                       <TouchableOpacity
                         style={[s.renewBtn, isEarly && { backgroundColor: T.green }]}
                         onPress={() => {
@@ -627,29 +639,33 @@ export default function StreamingDetail() {
         const m = state.movies.find(mm => mm.id === addMovieId);
         if (!m) return null;
         const allSelected = addTierIds.length === svc.tiers.length;
+        const tiersByPrice = [...svc.tiers].sort((a, b) => a.price - b.price);
         return (
           <View style={s.modalBg}>
             <View style={s.modalCard}>
               <Text style={s.modalTitle}>Add "{m.title}"</Text>
-              <Text style={s.modalSub}>Choose which subscription tiers can stream this movie. Premium subscribers see Premium+; Standard sees Standard+Basic; Basic only sees Basic.</Text>
-              <Text style={s.modalLabel}>Quick Picks</Text>
+              <Text style={s.modalSub}>Pick tier access. "Tier+" = that tier and ALL higher-priced tiers (hierarchy).</Text>
+              <Text style={s.modalLabel}>HIERARCHY PRESETS</Text>
               <View style={s.tierToggleRow}>
                 <TouchableOpacity style={[s.tierToggle, allSelected && { backgroundColor: T.cyan, borderColor: T.cyan }]}
                   onPress={() => setAddTierIds(svc.tiers.map(t => t.id))} testID="add-quick-all">
                   <Text style={[s.tierToggleT, allSelected && { color: T.cardDark }]}>All Tiers</Text>
                 </TouchableOpacity>
-                {svc.tiers.length >= 2 && (() => {
-                  const sorted = [...svc.tiers].sort((a, b) => b.price - a.price);
-                  const top = sorted[0];
+                {tiersByPrice.map((t, idx) => {
+                  if (idx === 0) return null;
+                  const ladder = tiersByPrice.slice(idx).map(x => x.id);
+                  const isLadderActive = ladder.length === addTierIds.length && ladder.every(id => addTierIds.includes(id));
                   return (
-                    <TouchableOpacity style={[s.tierToggle, addTierIds.length === 1 && addTierIds[0] === top.id && { backgroundColor: T.yellow, borderColor: T.yellow }]}
-                      onPress={() => setAddTierIds([top.id])} testID="add-quick-top">
-                      <Text style={[s.tierToggleT, addTierIds.length === 1 && addTierIds[0] === top.id && { color: T.cardDark }]}>{top.name}-only</Text>
+                    <TouchableOpacity key={`add-ladder-${t.id}`}
+                      style={[s.tierToggle, isLadderActive && { backgroundColor: T.yellow, borderColor: T.yellow }]}
+                      onPress={() => setAddTierIds(ladder)}
+                      testID={`add-ladder-${t.id}`}>
+                      <Text style={[s.tierToggleT, isLadderActive && { color: T.cardDark }]}>{t.name}+</Text>
                     </TouchableOpacity>
                   );
-                })()}
+                })}
               </View>
-              <Text style={s.modalLabel}>Custom (modular)</Text>
+              <Text style={s.modalLabel}>CUSTOM (toggle)</Text>
               <View style={s.tierToggleRow}>
                 {svc.tiers.map(t => {
                   const active = addTierIds.includes(t.id);
@@ -686,12 +702,35 @@ export default function StreamingDetail() {
       {editTierMovieId && (() => {
         const m = state.movies.find(mm => mm.id === editTierMovieId);
         if (!m) return null;
+        const tiersByPrice = [...svc.tiers].sort((a, b) => a.price - b.price);
+        const allSelected = editTierIds.length === svc.tiers.length;
         return (
           <View style={s.modalBg}>
             <View style={s.modalCard}>
               <Text style={s.modalTitle}>"{m.title}" — Tier Access</Text>
-              <Text style={s.modalSub}>Toggle which tiers can stream this title. Empty = visible to all tiers.</Text>
-              <View style={[s.tierToggleRow, { marginTop: 10 }]}>
+              <Text style={s.modalSub}>Toggle which tiers can stream this title. Use "Tier+" to grant a tier AND all higher tiers (hierarchy).</Text>
+              <Text style={s.modalLabel}>HIERARCHY PRESETS</Text>
+              <View style={s.tierToggleRow}>
+                <TouchableOpacity style={[s.tierToggle, allSelected && { backgroundColor: T.cyan, borderColor: T.cyan }]}
+                  onPress={() => setEditTierIds(svc.tiers.map(t => t.id))} testID="edit-quick-all">
+                  <Text style={[s.tierToggleT, allSelected && { color: T.cardDark }]}>All Tiers</Text>
+                </TouchableOpacity>
+                {tiersByPrice.map((t, idx) => {
+                  if (idx === 0) return null; // skip cheapest (== all tiers)
+                  const ladder = tiersByPrice.slice(idx).map(x => x.id);
+                  const isLadderActive = ladder.length === editTierIds.length && ladder.every(id => editTierIds.includes(id));
+                  return (
+                    <TouchableOpacity key={`ladder-${t.id}`}
+                      style={[s.tierToggle, isLadderActive && { backgroundColor: T.yellow, borderColor: T.yellow }]}
+                      onPress={() => setEditTierIds(ladder)}
+                      testID={`edit-ladder-${t.id}`}>
+                      <Text style={[s.tierToggleT, isLadderActive && { color: T.cardDark }]}>{t.name}+</Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+              <Text style={s.modalLabel}>CUSTOM</Text>
+              <View style={s.tierToggleRow}>
                 {svc.tiers.map(t => {
                   const active = editTierIds.includes(t.id);
                   return (
@@ -714,6 +753,69 @@ export default function StreamingDetail() {
                     if (r.error) notify('Cannot save', r.error);
                     else setEditTierMovieId(null);
                   }} testID="save-tier-access">
+                  <Text style={[s.actionTxt, { color: T.cardDark }]}>Save</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          </View>
+        );
+      })()}
+
+      {/* Edit-tier-access modal for LICENSED-IN movies */}
+      {editLicTierMovieId && (() => {
+        const m = state.movies.find(mm => mm.id === editLicTierMovieId);
+        if (!m) return null;
+        const tiersByPrice = [...svc.tiers].sort((a, b) => a.price - b.price);
+        const allSelected = editLicTierIds.length === svc.tiers.length;
+        return (
+          <View style={s.modalBg}>
+            <View style={s.modalCard}>
+              <Text style={s.modalTitle}>"{m.title}" — Licensed Tier Access</Text>
+              <Text style={s.modalSub}>Select which tiers carry this licensed-in title. Use "Tier+" for hierarchy.</Text>
+              <Text style={s.modalLabel}>HIERARCHY PRESETS</Text>
+              <View style={s.tierToggleRow}>
+                <TouchableOpacity style={[s.tierToggle, allSelected && { backgroundColor: T.cyan, borderColor: T.cyan }]}
+                  onPress={() => setEditLicTierIds(svc.tiers.map(t => t.id))} testID="lic-quick-all">
+                  <Text style={[s.tierToggleT, allSelected && { color: T.cardDark }]}>All Tiers</Text>
+                </TouchableOpacity>
+                {tiersByPrice.map((t, idx) => {
+                  if (idx === 0) return null;
+                  const ladder = tiersByPrice.slice(idx).map(x => x.id);
+                  const isLadderActive = ladder.length === editLicTierIds.length && ladder.every(id => editLicTierIds.includes(id));
+                  return (
+                    <TouchableOpacity key={`lic-ladder-${t.id}`}
+                      style={[s.tierToggle, isLadderActive && { backgroundColor: T.yellow, borderColor: T.yellow }]}
+                      onPress={() => setEditLicTierIds(ladder)}
+                      testID={`lic-ladder-${t.id}`}>
+                      <Text style={[s.tierToggleT, isLadderActive && { color: T.cardDark }]}>{t.name}+</Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+              <Text style={s.modalLabel}>CUSTOM</Text>
+              <View style={s.tierToggleRow}>
+                {svc.tiers.map(t => {
+                  const active = editLicTierIds.includes(t.id);
+                  return (
+                    <TouchableOpacity key={t.id}
+                      style={[s.tierToggle, active && { backgroundColor: T.green, borderColor: T.green }]}
+                      onPress={() => setEditLicTierIds(prev => prev.includes(t.id) ? prev.filter(x => x !== t.id) : [...prev, t.id])}
+                      testID={`lic-tier-${t.id}`}>
+                      <Text style={[s.tierToggleT, active && { color: T.cardDark }]}>{t.name} {active ? '✓' : ''}</Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+              <View style={{ flexDirection: 'row', gap: 8, marginTop: 14 }}>
+                <TouchableOpacity style={[s.actionBtn, { backgroundColor: T.card, flex: 1 }]} onPress={() => setEditLicTierMovieId(null)}>
+                  <Text style={[s.actionTxt, { color: T.text }]}>Cancel</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={[s.actionBtn, { backgroundColor: T.cyan, flex: 1 }]}
+                  onPress={() => {
+                    const r = setLicensedMovieTierAccess(svc.id, editLicTierMovieId, editLicTierIds);
+                    if (r.error) notify('Cannot save', r.error);
+                    else setEditLicTierMovieId(null);
+                  }} testID="save-lic-tier-access">
                   <Text style={[s.actionTxt, { color: T.cardDark }]}>Save</Text>
                 </TouchableOpacity>
               </View>

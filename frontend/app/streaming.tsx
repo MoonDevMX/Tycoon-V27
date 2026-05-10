@@ -23,6 +23,21 @@ export default function StreamingHub() {
     return (state.streamingServices || []).slice().sort((a, b) => b.subscribers - a.subscribers);
   }, [state]);
 
+  // BIDDING WARS — must be declared BEFORE any early return to keep hook order stable.
+  const currentTotalWeeks = state ? state.year * 48 + state.week : 0;
+  const hotLicensableMovies = useMemo(() => {
+    if (!state) return [];
+    return state.movies.filter(m => {
+      if (m.status !== 'released') return false;
+      if (m.studioId === state.player.id) return false;
+      if (m.boxOffice * 1000 < 200) return false;
+      const releaseTotalWeeks = (m.releaseYear || 0) * 48 + (m.releaseWeek || 0);
+      if (currentTotalWeeks - releaseTotalWeeks < 8) return false;
+      const inMy = playerServices.some(svc => svc.catalogMovieIds.includes(m.id) || (svc.licensedMovies || []).some(l => l.movieId === m.id));
+      return !inMy;
+    }).sort((a, b) => b.boxOffice - a.boxOffice).slice(0, 8);
+  }, [state, playerServices, currentTotalWeeks]);
+
   if (!state) return null;
 
   const studioById = Object.fromEntries([state.player, ...state.rivals].map(st => [st.id, st]));
@@ -81,6 +96,41 @@ export default function StreamingHub() {
             </TouchableOpacity>
           </View>
         )}
+
+        {/* 🔥 BID WARS — discoverability for licensable hits */}
+        {playerServices.length > 0 && hotLicensableMovies.length > 0 ? (
+          <View style={s.bidWarsBox}>
+            <View style={s.bidWarsHeader}>
+              <MaterialCommunityIcons name="fire" size={22} color={T.orange} />
+              <Text style={s.bidWarsTitle}>STREAMING BID WARS</Text>
+              <Text style={s.bidWarsCount}>{hotLicensableMovies.length} hot title{hotLicensableMovies.length > 1 ? 's' : ''}</Text>
+            </View>
+            <Text style={s.bidWarsHint}>Rivals' hits (≥$200M BO, 8+ weeks post-release) — license them to your service to win subscribers.</Text>
+            {hotLicensableMovies.slice(0, 4).map(m => {
+              const owner = state.rivals.find(r => r.id === m.studioId);
+              return (
+                <TouchableOpacity
+                  key={m.id}
+                  style={s.bidWarsRow}
+                  onPress={() => router.push(`/streaming/${playerServices[0].id}`)}
+                  testID={`bid-war-${m.id}`}
+                >
+                  <View style={[s.miniLogo, { backgroundColor: m.iconBg }]}>
+                    <MaterialCommunityIcons name={m.iconKey as any} size={18} color="#fff" />
+                  </View>
+                  <View style={{ flex: 1, paddingLeft: 8 }}>
+                    <Text style={s.bidWarsMovieTitle} numberOfLines={1}>{m.title}</Text>
+                    <Text style={s.bidWarsMovieSub} numberOfLines={1}>{owner?.name || 'Rival'} · ${(m.boxOffice * 1000).toFixed(0)}M BO · Critic {m.criticScore}</Text>
+                  </View>
+                  <Text style={s.bidWarsCta}>License →</Text>
+                </TouchableOpacity>
+              );
+            })}
+            {hotLicensableMovies.length > 4 ? (
+              <Text style={s.bidWarsMore}>+ {hotLicensableMovies.length - 4} more — open a service to browse all.</Text>
+            ) : null}
+          </View>
+        ) : null}
 
         <SectionHeader title={`Industry Leaderboard · ${sortedServices.length}`} />
         {sortedServices.length === 0 ? (
@@ -154,4 +204,14 @@ const s = StyleSheet.create({
   svcSubs: { color: T.cyan, fontWeight: '900', fontSize: 14 },
   svcRev: { color: T.green, fontWeight: '700', fontSize: 11, marginTop: 2 },
   empty: { color: T.textMute, padding: 16, fontStyle: 'italic', textAlign: 'center' },
+  bidWarsBox: { backgroundColor: T.cardDark, marginHorizontal: 12, marginTop: 12, padding: 12, borderRadius: 12, borderWidth: 2, borderColor: T.orange },
+  bidWarsHeader: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 4 },
+  bidWarsTitle: { color: T.orange, fontWeight: '900', fontSize: 14, letterSpacing: 1, flex: 1 },
+  bidWarsCount: { color: T.yellow, fontWeight: '900', fontSize: 11, backgroundColor: T.card, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4 },
+  bidWarsHint: { color: T.textDim, fontSize: 11, marginBottom: 8 },
+  bidWarsRow: { flexDirection: 'row', alignItems: 'center', backgroundColor: T.card, padding: 8, borderRadius: 6, marginVertical: 2, gap: 4 },
+  bidWarsMovieTitle: { color: T.text, fontWeight: '800', fontSize: 13 },
+  bidWarsMovieSub: { color: T.textDim, fontSize: 11 },
+  bidWarsCta: { color: T.cyan, fontWeight: '900', fontSize: 11 },
+  bidWarsMore: { color: T.textMute, fontSize: 11, fontStyle: 'italic', marginTop: 6, textAlign: 'center' },
 });

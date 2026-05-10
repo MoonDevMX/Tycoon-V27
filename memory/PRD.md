@@ -19,16 +19,30 @@ Targeted fixes to address user-reported UI gaps from V25 build (PDF feedback):
 7. **Award badges on movies** (movies.tsx, studio/[id].tsx) — Movies with `awards > 0` now show a yellow trophy badge in lists. Studio chronology rows include 🏆 indicator + count.
 8. **Award totals on franchises** (franchises.tsx) — Each franchise card sums its films' awards and shows a trophy badge with total wins.
 
-### Round 2 (deferred items)
-9. **External IP attach in Movie Creator** (create-movie.tsx, draft.tsx) — Active `ownedIPLicenses` now appear as a horizontal chip row in Create Movie. Selecting one attaches the IP to the new movie (consuming 1 pack), shows BO/Merch royalties + expiration. The sim already supported `externalIPLicenseId` — UI was missing.
-10. **Crossover multi-select with negotiation breakdown** (create-movie.tsx) — When `Brand=Crossover`, a scrollable list of rival franchises (≥2 films, sorted by popularity) appears with checkbox toggles and per-franchise license fee preview ($M scaled by popularity, owner rating, depth). Multi-select supported; total `crossoverFee` already computed in cost summary.
-11. **Streaming Catalog quick-add** (streaming/[id].tsx) — When "Add From My Released Titles" is open, a Quick Add bar shows: `+ ALL`, top 4 years (`Y2027 (3)`), and top 3 franchises with ≥2 films. One tap adds many titles to all tiers. Fixes "have to select every movie one by one".
-12. **Outbound IP exclusive/sublicensable toggles** (types.ts, sim.ts, external-ip.tsx) — Listing form now has Exclusive (+60% fee) and Sublicensable (−10% fee, faster bids) toggles. Stored on `OutboundIPListing`. `generateOutboundBid` reads these flags to multiply bid fee. Listings show colored term pills (🔒 EXCLUSIVE / share-icon SUBLICENSABLE).
+### Round 2 (first batch of deferred items)
+9. **External IP attach in Movie Creator** (create-movie.tsx, draft.tsx) — Active `ownedIPLicenses` appear as horizontal chips. Selecting one attaches the IP to the new movie (consumes 1 pack), shows BO/Merch royalties + expiration.
+10. **Crossover multi-select with negotiation breakdown** (create-movie.tsx) — Brand=Crossover shows a scrollable list of rival franchises (≥2 films) with checkbox toggles + per-franchise license fee preview. Multi-select supported.
+11. **Streaming Catalog quick-add** (streaming/[id].tsx) — Quick Add bar with `+ ALL`, top years, and top franchises. One tap adds many titles to all tiers.
+12. **Outbound IP exclusive/sublicensable toggles** (types.ts, sim.ts, external-ip.tsx) — Listing form has Exclusive (+60% fee) and Sublicensable (−10% fee) toggles; bid generator multiplies by these flags. Listings show 🔒 EXCLUSIVE / share-icon SUBLICENSABLE pills.
+
+### Round 3 (deeper UX + bug fixes)
+13. **Counter offer news log** (sim.ts) — When the licensor counters back on an inbound IP offer, a NEWS entry is now logged with the AI's revised terms (`$X / Y% BO / Z% merch / Ny / N packs`). Previously the response was silent and players couldn't see the counter — the "broken counter logic" was actually a missing visibility loop.
+14. **Licensed-movie tier access edit** (sim.ts, state.tsx, streaming/[id].tsx) — Added `setLicensedMovieTierAccess` for licensed-in titles. Each licensed row is now tappable → opens an Edit Tier modal (mirrors the owned-catalog modal). Previously you could only set tiers when first licensing.
+15. **Tier hierarchy "Tier+" presets** (streaming/[id].tsx) — The Add-to-catalog and Edit-tier modals (both owned and licensed) now show hierarchy presets ("All Tiers", "Premium+", "Ultimate+", etc.) computed from tier price ladder. Selecting "Premium+" auto-includes all tiers ≥ Premium price. Custom toggles still available.
+16. **Hide Deal Split for contracted talents + open-negotiate link** (create-movie.tsx) — Cast slots filled with a talent that's already under your contract now show a single "⭐ Under Contract" chip with their negotiated terms, hiding the redundant Deal Split + Contract preset rows. For free agents, an "🤝 Open Full Negotiation →" CTA links to the dedicated `/negotiate/[talentId]` flow. Inline presets still available as a fallback.
+17. **Persistent IP licensing history on Franchise page** (franchise/[id].tsx) — New "IP Licensing History" section lists every closed-deal spin-off (book, video game, toy, comic, music, sports) for the franchise — with buyer name, $M upfront, royalty %, term, signed/expired weeks. Stays visible even after license expires, so the chronicle is permanent.
+18. **🔥 Streaming Bid Wars discoverability** (streaming.tsx) — A new "STREAMING BID WARS" panel on the Streaming hub surfaces rivals' hits (≥$200M BO, post-release ≥8 weeks) the player can license. Each row shows owner, BO total, critic score, and a "License →" CTA that deep-links into the player's primary streaming service catalog.
+19. **Marketing screen overhaul** (marketing/[movieId].tsx) — Full UI rewrite:
+   - Big budget summary card with progress bar (over-budget → red)
+   - 4 quick presets (Mass Market / Youth-Online / Prestige-Adult / Niche-Cult), Re-balance, and Clear
+   - Per-channel cards with 4 large action buttons: Clear (×), -N, +N, MAX (auto-fills remaining)
+   - Increment size auto-scales with budget ($1M / $2M / $5M)
+   - Visual fill bar per channel, age-reach pills, total efficiency vs. Opening BO surfaced inline
+   - No more 1-tap-at-a-time +/- pain
 
 ## Known Deferred Items (out of scope this pass)
 - Movie pitches in deals (#8 — new feature, requires sim work)
 - Own-cinema creation (#12 — new feature, complex)
-- Marketing screen overhaul (#14 — full refactor)
 - Track previous actors widget (#15 — UI feature)
 - Expenses breakdown (#17 — needs sim instrumentation to track outflows)
 

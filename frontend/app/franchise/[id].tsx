@@ -215,6 +215,47 @@ export default function FranchiseDetail() {
             <Text style={[s.sub, { color: T.green }]}>{m.boxOffice.toFixed(2)}B</Text>
           </TouchableOpacity>
         ))}
+
+        {/* IP LICENSING HISTORY — persistent record of all spin-off deals (book/game/toy/etc), even after expiry */}
+        {own ? (() => {
+          const myListings = (state.outboundIPListings || []).filter(l => l.sourceFranchiseId === franchise.id);
+          const allBids = (state.outboundIPBids || []).filter(b => myListings.some(l => l.id === b.listingId));
+          const acceptedBids = allBids.filter(b => b.status === 'accepted');
+          const CAT_LABEL: Record<string, string> = { book: 'Book', video_game: 'Video Game', toy: 'Toy', sports: 'Sports', comic: 'Comic', music: 'Music' };
+          const CAT_ICON: Record<string, string> = { book: 'book-open-page-variant', video_game: 'gamepad-variant', toy: 'teddy-bear', sports: 'basketball', comic: 'star-shooting', music: 'music' };
+          if (myListings.length === 0) return null;
+          return (
+            <>
+              <SectionHeader title={`IP Licensing History · ${acceptedBids.length} deal${acceptedBids.length !== 1 ? 's' : ''}`} />
+              {acceptedBids.length === 0 ? (
+                <Text style={[s.sub, { padding: 12, fontStyle: 'italic' }]}>No spin-off deals closed yet. {myListings.filter(l => l.status === 'open').length} open listing{myListings.filter(l => l.status === 'open').length !== 1 ? 's' : ''} awaiting bids.</Text>
+              ) : (
+                acceptedBids.map(b => {
+                  const list = myListings.find(l => l.id === b.listingId);
+                  const lic = state.externalLicensors?.find(l => l.id === b.licensorId);
+                  if (!list) return null;
+                  const expiresAt = b.createdYear + b.years;
+                  const isExpired = state.year > expiresAt || (state.year === expiresAt && state.week > b.createdWeek);
+                  return (
+                    <View key={b.id} style={[s.ipHistRow, isExpired && { opacity: 0.7 }]}>
+                      <View style={[s.ipHistIcon, { backgroundColor: isExpired ? T.textMute : T.yellow }]}>
+                        <MaterialCommunityIcons name={CAT_ICON[list.category] as any} size={18} color={T.cardDark} />
+                      </View>
+                      <View style={{ flex: 1, paddingHorizontal: 8 }}>
+                        <Text style={s.ipHistTitle}>{CAT_LABEL[list.category]} — {lic?.name || 'Agency'}</Text>
+                        <Text style={s.ipHistSub}>${b.feeM.toFixed(1)}M upfront · {b.royaltyPercent}% royalty · {b.years}y</Text>
+                        <Text style={s.ipHistSub}>Signed W{b.createdWeek}/Y{b.createdYear} · {isExpired ? `Expired Y${expiresAt}` : `Expires Y${expiresAt}`}</Text>
+                      </View>
+                      <View style={[s.ipHistTag, { backgroundColor: isExpired ? T.textMute : T.green }]}>
+                        <Text style={s.ipHistTagTxt}>{isExpired ? 'EXPIRED' : 'ACTIVE'}</Text>
+                      </View>
+                    </View>
+                  );
+                })
+              )}
+            </>
+          );
+        })() : null}
       </ScrollView>
 
       {/* Franchise Bulk License modal */}
@@ -370,6 +411,12 @@ const s = StyleSheet.create({
   crossRow: { flexDirection: 'row', alignItems: 'center', backgroundColor: T.card, padding: 8, borderRadius: 6, marginTop: 4, borderWidth: 1, borderColor: T.border },
   crossTitle: { color: T.text, fontWeight: '800', fontSize: 13 },
   crossSub: { color: T.textDim, fontSize: 11 },
+  ipHistRow: { flexDirection: 'row', alignItems: 'center', backgroundColor: T.cardDark, padding: 10, marginHorizontal: 12, marginVertical: 3, borderRadius: 8, borderWidth: 1, borderColor: T.border },
+  ipHistIcon: { width: 36, height: 36, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+  ipHistTitle: { color: T.text, fontWeight: '900', fontSize: 13 },
+  ipHistSub: { color: T.textDim, fontSize: 10 },
+  ipHistTag: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6 },
+  ipHistTagTxt: { color: T.cardDark, fontWeight: '900', fontSize: 9, letterSpacing: 0.5 },
 });
 
 const fs = StyleSheet.create({
