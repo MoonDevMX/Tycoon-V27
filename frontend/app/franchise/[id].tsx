@@ -24,6 +24,11 @@ export default function FranchiseDetail() {
   const [streamAddOpen, setStreamAddOpen] = useState(false);
   const [streamAddSvcId, setStreamAddSvcId] = useState<string | null>(null);
   const [streamAddTierIds, setStreamAddTierIds] = useState<string[]>([]);
+  // V30 (merged) — Offer franchise to a RIVAL's streaming service (not external IP)
+  const [offerRivalOpen, setOfferRivalOpen] = useState(false);
+  const [offerRivalSvcId, setOfferRivalSvcId] = useState<string | null>(null);
+  const [offerRivalYears, setOfferRivalYears] = useState('5');
+  const [offerRivalPrice, setOfferRivalPrice] = useState('');
   if (!state) return null;
   const franchise = state.franchises.find(f => f.id === id);
   if (!franchise) return <View><Text>Not found</Text></View>;
@@ -131,11 +136,19 @@ export default function FranchiseDetail() {
               </TouchableOpacity>
               <TouchableOpacity
                 style={[s.actionBtn, { backgroundColor: T.magenta }]}
-                onPress={() => router.push({ pathname: '/external-ip', params: { listFranchiseId: franchise.id, category: 'streaming', openList: '1' } } as any)}
-                testID="franchise-offer-license-btn"
+                onPress={() => {
+                  const rivalSvcs = (state.streamingServices || []).filter(sv => sv.studioId !== state.player.id);
+                  if (rivalSvcs.length === 0) { uiAlert('No rival services', 'There are no rival streaming services to license to.'); return; }
+                  setOfferRivalSvcId(rivalSvcs[0].id);
+                  setOfferRivalYears('5');
+                  const fair = quoteFranchiseBulkValueB(franchise.id, 5);
+                  setOfferRivalPrice(fair.toFixed(2));
+                  setOfferRivalOpen(true);
+                }}
+                testID="franchise-offer-rivals-btn"
               >
                 <MaterialCommunityIcons name="cash-multiple" size={18} color={T.cardDark} />
-                <Text style={s.actionTxt}>Offer to License (Streaming)</Text>
+                <Text style={s.actionTxt}>Offer to Rivals' Streaming</Text>
               </TouchableOpacity>
             </View>
           </>
@@ -526,6 +539,87 @@ export default function FranchiseDetail() {
                       <Text style={fs.signTxt}>ADD TO MY STREAMING</Text>
                     </TouchableOpacity>
                     <TouchableOpacity style={fs.cancelBtn} onPress={() => setStreamAddOpen(false)}>
+                      <Text style={fs.cancelTxt}>Cancel</Text>
+                    </TouchableOpacity>
+                  </ScrollView>
+                </View>
+              </SafeAreaView>
+            </View>
+          );
+        })()}
+      </Modal>
+
+      {/* V30 — Offer franchise license to a RIVAL streaming service */}
+      <Modal visible={offerRivalOpen} transparent animationType="slide" onRequestClose={() => setOfferRivalOpen(false)}>
+        {(() => {
+          const rivalSvcs = (state.streamingServices || []).filter(sv => sv.studioId !== state.player.id);
+          const svc = rivalSvcs.find(sv => sv.id === offerRivalSvcId);
+          const owner = svc ? state.rivals.find(r => r.id === svc.studioId) : null;
+          const yrs = parseInt(offerRivalYears, 10) || 0;
+          const priceB = parseFloat(offerRivalPrice) || 0;
+          const fair = yrs > 0 ? quoteFranchiseBulkValueB(franchise.id, yrs) : 0;
+          const releasedCount = movies.filter(m => m.status === 'released').length;
+          return (
+            <View style={fs.modalBg}>
+              <SafeAreaView edges={['top']} style={{ width: '100%' }}>
+                <View style={[fs.modalCard, { maxHeight: '88%' }]}>
+                  <ScrollView contentContainerStyle={{ paddingBottom: 12 }} keyboardShouldPersistTaps="handled">
+                    <Text style={fs.modalTitle}>Offer {franchise.name} to Rival Streaming</Text>
+                    <Text style={fs.modalSub}>Propose a bulk-license: the rival pays you upfront and adds your franchise (all {releasedCount} released films + future releases for the term) to their service. They decide which tiers internally.</Text>
+
+                    <Text style={fs.fieldLbl}>RIVAL STREAMING SERVICE</Text>
+                    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 6 }}>
+                      {rivalSvcs.map(sv => {
+                        const ow = state.rivals.find(r => r.id === sv.studioId);
+                        return (
+                          <TouchableOpacity key={sv.id} style={[fs.chip, offerRivalSvcId === sv.id && { backgroundColor: T.magenta, borderColor: T.magenta }]}
+                            onPress={() => setOfferRivalSvcId(sv.id)}
+                            testID={`offer-rival-svc-${sv.id}`}>
+                            <Text style={[fs.chipTxt, offerRivalSvcId === sv.id && { color: T.cardDark }]}>{sv.name} · {ow?.name || ''}</Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </ScrollView>
+
+                    <Text style={fs.fieldLbl}>YEARS (1–10)</Text>
+                    <TextInput value={offerRivalYears} onChangeText={(v) => { const nv = v.replace(/[^0-9]/g, ''); setOfferRivalYears(nv); const f = quoteFranchiseBulkValueB(franchise.id, parseInt(nv || '0', 10) || 0); setOfferRivalPrice(f.toFixed(2)); }} keyboardType="numeric" maxLength={2} style={fs.inp} testID="offer-rival-years" />
+
+                    <Text style={fs.fieldLbl}>YOUR ASKING PRICE (B)</Text>
+                    <TextInput value={offerRivalPrice} onChangeText={(v) => setOfferRivalPrice(v.replace(/[^0-9.]/g, ''))} keyboardType="decimal-pad" maxLength={8} style={fs.inp} testID="offer-rival-price" />
+
+                    <View style={fs.quoteBox}>
+                      <Text style={fs.quoteLbl}>FAIR VALUE</Text>
+                      <Text style={fs.quoteVal}>${fair.toFixed(2)}B</Text>
+                      <Text style={fs.quoteSub}>{owner?.name || 'Rival'} has ${(owner?.cash || 0).toFixed(2)}B cash · You're asking ${priceB.toFixed(2)}B</Text>
+                    </View>
+
+                    <TouchableOpacity
+                      style={[fs.signBtn, { backgroundColor: T.magenta }]}
+                      onPress={() => {
+                        if (!svc || !owner) return;
+                        if (yrs < 1 || yrs > 10) { uiAlert('Invalid', 'Years must be 1–10.'); return; }
+                        if (priceB <= 0) { uiAlert('Invalid', 'Set a price.'); return; }
+                        // Reuse same bulk catalog rail: player is the SELLER, rival is the BUYER. We create a "franchise_bulk" offer from rival → player (inverted), tagged as outbound.
+                        const r = proposeBulkCatalogLicense({
+                          fromRivalStudioId: state.player.id,
+                          toRivalStudioId: owner.id,
+                          movieIds: [],
+                          priceB,
+                          years: yrs,
+                          serviceId: svc.id,
+                          dealKind: 'franchise_bulk',
+                          franchiseId: franchise.id,
+                        } as any);
+                        if (r.error) { uiAlert('Cannot offer', r.error); return; }
+                        setOfferRivalOpen(false);
+                        uiAlert('Offer sent ✓', `${owner.name} will respond within a few weeks.`);
+                      }}
+                      testID="offer-rival-send"
+                    >
+                      <MaterialCommunityIcons name="send" size={18} color={T.cardDark} />
+                      <Text style={fs.signTxt}>SEND OFFER</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity style={fs.cancelBtn} onPress={() => setOfferRivalOpen(false)}>
                       <Text style={fs.cancelTxt}>Cancel</Text>
                     </TouchableOpacity>
                   </ScrollView>

@@ -23,6 +23,7 @@ export default function CinemasScreen() {
     scheduleMovieInCinemas, unscheduleMovieFromCinemas,
     buildOwnedCinemas, scheduleMoviesInOwnedCinemas, unscheduleOwnedCinemaRun, demolishOwnedCinema,
     renameOwnedCinema, toggleOwnedCinemaAmenity,
+    quoteCinemaSupplierDeal, signCinemaSupplierDeal, cancelCinemaSupplierDeal,
   } = useGame();
   const [tab, setTab] = useState<Tab>('deals');
 
@@ -69,6 +70,24 @@ export default function CinemasScreen() {
   const [massRenameStart, setMassRenameStart] = useState('1');
   const [massUpgradeOpen, setMassUpgradeOpen] = useState(false);
   const [massApplyAmenities, setMassApplyAmenities] = useState<{ imax: boolean; recliners: boolean; premiumConcessions: boolean }>({ imax: false, recliners: false, premiumConcessions: false });
+
+  // NEW — QUICK BULK by quantity (no per-cinema tapping). Works on filtered subset.
+  const [quickOpen, setQuickOpen] = useState(false);
+  const [quickMode, setQuickMode] = useState<'upgrade' | 'rename'>('upgrade');
+  const [quickQty, setQuickQty] = useState('50');
+  const [quickRegion, setQuickRegion] = useState<'all' | 'NA' | 'EU' | 'LATAM' | 'ASIA' | 'OCE' | 'AFR'>('all');
+  const [quickSize, setQuickSize] = useState<'all' | 'small' | 'medium' | 'large' | 'mega'>('all');
+  const [quickAmenities, setQuickAmenities] = useState<{ imax: boolean; recliners: boolean; premiumConcessions: boolean }>({ imax: false, recliners: false, premiumConcessions: false });
+  const [quickRenamePrefix, setQuickRenamePrefix] = useState('MoonPlex');
+  const [quickRenameStart, setQuickRenameStart] = useState('1');
+
+  // NEW — Cinema Supplier Deal (blanket distribution: rival studio routes all theatrical releases into our cinemas)
+  const [supplierOpen, setSupplierOpen] = useState(false);
+  const [supplierRivalId, setSupplierRivalId] = useState<string | null>(null);
+  const [supplierYears, setSupplierYears] = useState('5');
+  const [supplierTraditional, setSupplierTraditional] = useState(true);
+  const [supplierHybrid, setSupplierHybrid] = useState(true);
+  const [supplierFee, setSupplierFee] = useState('');
 
   if (!state) return null;
   const playerDeals = (state.cinemaDeals || []).filter(d => d.studioId === state.player.id);
@@ -400,20 +419,68 @@ export default function CinemasScreen() {
               <Text style={s.empty}>No cinemas built yet. Use the form above to bulk-build.</Text>
             ) : (
               <>
-                <View style={{ flexDirection: 'row', gap: 6, marginVertical: 6 }}>
-                  <TouchableOpacity style={[s.licenseBtn, { flex: 1 }]} onPress={openSchedOwned} testID="bulk-license-owned-btn">
+                <View style={{ flexDirection: 'row', gap: 6, marginVertical: 6, flexWrap: 'wrap' }}>
+                  <TouchableOpacity style={[s.licenseBtn, { flex: 1, minWidth: 140 }]} onPress={openSchedOwned} testID="bulk-license-owned-btn">
                     <MaterialCommunityIcons name="filmstrip" size={16} color={T.cardDark} />
                     <Text style={s.licenseBtnTxt}>BULK SCHEDULE</Text>
                   </TouchableOpacity>
                   <TouchableOpacity
-                    style={[s.licenseBtn, { flex: 1, backgroundColor: massMode ? T.magenta : T.yellow }]}
+                    style={[s.licenseBtn, { flex: 1, minWidth: 140, backgroundColor: T.magenta }]}
+                    onPress={() => {
+                      if (state.rivals.length === 0) return;
+                      setSupplierRivalId(state.rivals[0].id);
+                      setSupplierYears('5');
+                      setSupplierTraditional(true);
+                      setSupplierHybrid(true);
+                      const q = quoteCinemaSupplierDeal({ rivalStudioId: state.rivals[0].id, years: 5, includeTraditional: true, includeHybrid: true });
+                      setSupplierFee(q.feeM.toFixed(1));
+                      setSupplierOpen(true);
+                    }}
+                    testID="open-supplier-deal-btn"
+                  >
+                    <MaterialCommunityIcons name="handshake" size={16} color={T.cardDark} />
+                    <Text style={s.licenseBtnTxt}>SUPPLIER DEAL</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[s.licenseBtn, { flex: 1, minWidth: 140, backgroundColor: T.green }]}
+                    onPress={() => { setQuickMode('upgrade'); setQuickOpen(true); }}
+                    testID="quick-bulk-btn"
+                  >
+                    <MaterialCommunityIcons name="lightning-bolt" size={16} color={T.cardDark} />
+                    <Text style={s.licenseBtnTxt}>QUICK BULK (by quantity)</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[s.licenseBtn, { flex: 1, minWidth: 140, backgroundColor: massMode ? T.magenta : T.yellow }]}
                     onPress={() => { setMassMode(v => !v); setMassSelected(new Set()); }}
                     testID="toggle-mass-mode"
                   >
                     <MaterialCommunityIcons name={massMode ? 'close' : 'checkbox-multiple-marked-outline'} size={16} color={T.cardDark} />
-                    <Text style={s.licenseBtnTxt}>{massMode ? `MASS · ${massSelected.size} SEL` : 'MASS OPERATIONS'}</Text>
+                    <Text style={s.licenseBtnTxt}>{massMode ? `PICK · ${massSelected.size} SEL` : 'PICK MODE'}</Text>
                   </TouchableOpacity>
                 </View>
+
+                {/* Active supplier deals summary */}
+                {(state.cinemaSupplierDeals || []).length > 0 && (
+                  <View style={s.supplierBar} testID="supplier-bar">
+                    <Text style={s.supplierLbl}>SUPPLIER DEALS</Text>
+                    {(state.cinemaSupplierDeals || []).map(d => {
+                      const rv = state.rivals.find(r => r.id === d.rivalStudioId);
+                      const wksLeft = (d.expiresYear - state.year) * 48 + (d.expiresWeek - state.week);
+                      return (
+                        <View key={d.id} style={s.supplierRow}>
+                          <MaterialCommunityIcons name="filmstrip-box-multiple" size={20} color={T.magenta} />
+                          <View style={{ flex: 1, paddingHorizontal: 8 }}>
+                            <Text style={s.supplierName}>{rv?.name || 'Rival'} — supplier</Text>
+                            <Text style={s.supplierSub}>{wksLeft}w left · {d.routedReleasesCount} films routed · +${(d.lifetimeRevenueToPlayerB * 1000).toFixed(1)}M earned · share {Math.round(d.revShareToPlayer * 100)}%</Text>
+                          </View>
+                          <TouchableOpacity onPress={() => { if (confirm(`Cancel supplier deal with ${rv?.name}?`)) cancelCinemaSupplierDeal(d.id); }} testID={`cancel-supplier-${d.id}`} style={{ padding: 4 }}>
+                            <MaterialCommunityIcons name="close-circle" size={20} color={T.red} />
+                          </TouchableOpacity>
+                        </View>
+                      );
+                    })}
+                  </View>
+                )}
                 {massMode && (
                   <View style={s.massBar} testID="mass-bar">
                     <TouchableOpacity
@@ -958,6 +1025,272 @@ export default function CinemasScreen() {
           </SafeAreaView>
         </View>
       </Modal>
+
+      {/* QUICK BULK modal — quantity input, no per-cinema tapping. Filters by region/size, applies amenities or rename to first N matching. */}
+      <Modal visible={quickOpen} transparent animationType="slide" onRequestClose={() => setQuickOpen(false)}>
+        <View style={s.modalBg}>
+          <SafeAreaView edges={['top']} style={{ width: '100%' }}>
+            <View style={[s.modalCard, { maxHeight: '92%' }]}>
+              <ScrollView contentContainerStyle={{ paddingBottom: 16 }} keyboardShouldPersistTaps="handled">
+                {/* Mode toggle */}
+                <View style={{ flexDirection: 'row', gap: 6, marginBottom: 10 }}>
+                  <TouchableOpacity
+                    style={[s.modeChip, quickMode === 'upgrade' && { backgroundColor: T.green, borderColor: T.green }]}
+                    onPress={() => setQuickMode('upgrade')}
+                    testID="quick-mode-upgrade"
+                  >
+                    <MaterialCommunityIcons name="rocket-launch" size={14} color={quickMode === 'upgrade' ? T.cardDark : T.green} />
+                    <Text style={[s.modeChipTxt, quickMode === 'upgrade' && { color: T.cardDark }]}>Upgrade</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[s.modeChip, quickMode === 'rename' && { backgroundColor: T.yellow, borderColor: T.yellow }]}
+                    onPress={() => setQuickMode('rename')}
+                    testID="quick-mode-rename"
+                  >
+                    <MaterialCommunityIcons name="rename-box" size={14} color={quickMode === 'rename' ? T.cardDark : T.yellow} />
+                    <Text style={[s.modeChipTxt, quickMode === 'rename' && { color: T.cardDark }]}>Rename</Text>
+                  </TouchableOpacity>
+                </View>
+                <Text style={s.modalTitle}>Quick Bulk · {quickMode === 'upgrade' ? 'Upgrade' : 'Rename'} by Quantity</Text>
+                <Text style={s.modalSub}>No tapping required. Choose how many cinemas to {quickMode}, optionally filter by region or size, and we apply to the first N matching cinemas (oldest first).</Text>
+
+                {/* Quantity input + presets */}
+                <Text style={s.fieldLbl}>HOW MANY CINEMAS</Text>
+                <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
+                  <TextInput
+                    value={quickQty}
+                    onChangeText={(v) => setQuickQty(v.replace(/[^0-9]/g, ''))}
+                    keyboardType="numeric"
+                    style={[s.inp, { flex: 1 }]}
+                    maxLength={5}
+                    testID="quick-qty"
+                    placeholder="e.g. 50"
+                    placeholderTextColor={T.textMute}
+                  />
+                  {['10', '25', '50', '100', '500'].map(n => (
+                    <TouchableOpacity key={n} style={[s.qtyPreset, quickQty === n && { backgroundColor: T.cyan, borderColor: T.cyan }]} onPress={() => setQuickQty(n)} testID={`quick-qty-${n}`}>
+                      <Text style={[s.qtyPresetTxt, quickQty === n && { color: T.cardDark }]}>{n}</Text>
+                    </TouchableOpacity>
+                  ))}
+                  <TouchableOpacity style={[s.qtyPreset, quickQty === '99999' && { backgroundColor: T.green, borderColor: T.green }]} onPress={() => setQuickQty('99999')} testID="quick-qty-all">
+                    <Text style={[s.qtyPresetTxt, quickQty === '99999' && { color: T.cardDark }]}>ALL</Text>
+                  </TouchableOpacity>
+                </View>
+
+                {/* Region filter */}
+                <Text style={s.fieldLbl}>REGION</Text>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                  {([
+                    { k: 'all', l: 'Any' }, { k: 'NA', l: 'NA' }, { k: 'EU', l: 'EU' }, { k: 'LATAM', l: 'LATAM' }, { k: 'ASIA', l: 'Asia' }, { k: 'OCE', l: 'Oceania' }, { k: 'AFR', l: 'Africa' },
+                  ] as const).map(r => (
+                    <TouchableOpacity key={r.k} style={[s.modeChip, quickRegion === r.k && { backgroundColor: T.cyan, borderColor: T.cyan }]} onPress={() => setQuickRegion(r.k)} testID={`quick-region-${r.k}`}>
+                      <Text style={[s.modeChipTxt, quickRegion === r.k && { color: T.cardDark }]}>{r.l}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+
+                {/* Size filter */}
+                <Text style={s.fieldLbl}>SIZE</Text>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                  {([
+                    { k: 'all', l: 'Any' }, { k: 'small', l: 'Small' }, { k: 'medium', l: 'Medium' }, { k: 'large', l: 'Large' }, { k: 'mega', l: 'Mega' },
+                  ] as const).map(r => (
+                    <TouchableOpacity key={r.k} style={[s.modeChip, quickSize === r.k && { backgroundColor: T.magenta, borderColor: T.magenta }]} onPress={() => setQuickSize(r.k)} testID={`quick-size-${r.k}`}>
+                      <Text style={[s.modeChipTxt, quickSize === r.k && { color: T.cardDark }]}>{r.l}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+
+                {/* Compute target set */}
+                {(() => {
+                  const qty = Math.max(0, Math.min(99999, parseInt(quickQty, 10) || 0));
+                  const regionMatch = (c: any) => quickRegion === 'all' ? true : c.region === quickRegion;
+                  const sizeMatch = (c: any) => quickSize === 'all' ? true : c.size === quickSize;
+                  let pool = owned.filter(c => regionMatch(c) && sizeMatch(c));
+                  if (quickMode === 'upgrade') {
+                    // Only cinemas that DON'T already have at least one of the picked amenities
+                    pool = pool.filter(c => {
+                      const am = c.amenities || {};
+                      return (quickAmenities.imax && !am.imax) || (quickAmenities.recliners && !am.recliners) || (quickAmenities.premiumConcessions && !am.premiumConcessions);
+                    });
+                  }
+                  const target = pool.slice(0, qty);
+                  // Render appropriate body
+                  return (
+                    <>
+                      {quickMode === 'upgrade' ? (
+                        <>
+                          <Text style={s.fieldLbl}>AMENITIES TO APPLY</Text>
+                          {(['imax', 'recliners', 'premiumConcessions'] as const).map(am => {
+                            const isOn = quickAmenities[am];
+                            const meta = am === 'imax' ? { label: 'IMAX', sub: '+25% rev · +$0.4M/wk opex', icon: 'movie-open-star', color: T.yellow }
+                              : am === 'recliners' ? { label: 'Recliners', sub: '+12% rev · +$0.2M/wk opex', icon: 'seat-recline-extra', color: T.cyan }
+                              : { label: 'Premium Concessions', sub: '+8% rev · +$0.1M/wk opex', icon: 'food-variant', color: T.magenta };
+                            return (
+                              <TouchableOpacity
+                                key={am}
+                                style={[s.amenityRow, isOn && { borderColor: meta.color, backgroundColor: meta.color + '22' }]}
+                                onPress={() => setQuickAmenities(prev => ({ ...prev, [am]: !prev[am] }))}
+                                testID={`quick-am-${am}`}
+                              >
+                                <MaterialCommunityIcons name={meta.icon as any} size={22} color={meta.color} />
+                                <View style={{ flex: 1, paddingHorizontal: 8 }}>
+                                  <Text style={[s.amenityLbl, { color: meta.color }]}>{meta.label}</Text>
+                                  <Text style={s.amenitySub}>{meta.sub}</Text>
+                                </View>
+                                <View style={[s.massCheck, isOn && { backgroundColor: meta.color, borderColor: meta.color }]}>
+                                  {isOn ? <MaterialCommunityIcons name="check" size={14} color={T.cardDark} /> : null}
+                                </View>
+                              </TouchableOpacity>
+                            );
+                          })}
+                        </>
+                      ) : (
+                        <>
+                          <Text style={s.fieldLbl}>NAME PREFIX</Text>
+                          <TextInput value={quickRenamePrefix} onChangeText={setQuickRenamePrefix} style={s.inp} maxLength={32} placeholder="MoonPlex" placeholderTextColor={T.textMute} testID="quick-rename-prefix" />
+                          <Text style={s.fieldLbl}>START NUMBER</Text>
+                          <TextInput value={quickRenameStart} onChangeText={(v) => setQuickRenameStart(v.replace(/[^0-9]/g, ''))} keyboardType="numeric" maxLength={5} style={s.inp} testID="quick-rename-start" />
+                        </>
+                      )}
+                      <View style={[s.quoteBox, { marginTop: 12 }]}>
+                        <Text style={s.quoteLbl}>WILL APPLY TO</Text>
+                        <Text style={s.quoteVal}>{target.length} cinema{target.length === 1 ? '' : 's'}</Text>
+                        <Text style={s.quoteSub}>
+                          {pool.length} eligible {quickRegion !== 'all' ? `· region ${quickRegion} ` : ''}{quickSize !== 'all' ? `· ${quickSize} ` : ''}{quickMode === 'upgrade' ? '(filtered to those missing the chosen amenity)' : '(all matching cinemas)'}
+                        </Text>
+                      </View>
+                      <View style={{ flexDirection: 'row', gap: 8, marginTop: 14 }}>
+                        <TouchableOpacity style={[s.cancelBtn, { flex: 1 }]} onPress={() => setQuickOpen(false)} testID="quick-cancel">
+                          <Text style={s.cancelTxt}>Cancel</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          style={[s.signBtn, { flex: 1, backgroundColor: quickMode === 'upgrade' ? T.green : T.yellow }]}
+                          onPress={() => {
+                            if (target.length === 0) { uiAlert('Nothing to apply', 'No cinemas match the current filter.'); return; }
+                            if (quickMode === 'upgrade') {
+                              let upgrades = 0;
+                              for (const c of target) {
+                                const am = c.amenities || {};
+                                if (quickAmenities.imax && !am.imax) { toggleOwnedCinemaAmenity(c.id, 'imax', true); upgrades++; }
+                                if (quickAmenities.recliners && !am.recliners) { toggleOwnedCinemaAmenity(c.id, 'recliners', true); upgrades++; }
+                                if (quickAmenities.premiumConcessions && !am.premiumConcessions) { toggleOwnedCinemaAmenity(c.id, 'premiumConcessions', true); upgrades++; }
+                              }
+                              setQuickOpen(false);
+                              uiAlert('Quick Bulk Upgrade ✓', `${upgrades} amenity upgrade${upgrades === 1 ? '' : 's'} applied across ${target.length} cinemas.`);
+                            } else {
+                              const prefix = (quickRenamePrefix || 'MoonPlex').trim() || 'MoonPlex';
+                              let n = parseInt(quickRenameStart, 10) || 1;
+                              let renamed = 0;
+                              for (const c of target) { renameOwnedCinema(c.id, `${prefix} #${n}`); n++; renamed++; }
+                              setQuickOpen(false);
+                              uiAlert('Quick Bulk Rename ✓', `Renamed ${renamed} cinemas ${prefix} #${parseInt(quickRenameStart, 10) || 1}…#${n - 1}.`);
+                            }
+                          }}
+                          testID="quick-apply"
+                        >
+                          <MaterialCommunityIcons name={quickMode === 'upgrade' ? 'rocket-launch' : 'rename-box'} size={18} color={T.cardDark} />
+                          <Text style={s.signTxt}>APPLY TO {target.length}</Text>
+                        </TouchableOpacity>
+                      </View>
+                    </>
+                  );
+                })()}
+              </ScrollView>
+            </View>
+          </SafeAreaView>
+        </View>
+      </Modal>
+
+      {/* SUPPLIER DEAL modal — sign a blanket distribution agreement with a rival studio */}
+      <Modal visible={supplierOpen} transparent animationType="slide" onRequestClose={() => setSupplierOpen(false)}>
+        {(() => {
+          const rival = state.rivals.find(r => r.id === supplierRivalId);
+          const yrs = parseInt(supplierYears, 10) || 0;
+          const quote = supplierRivalId && yrs > 0 ? quoteCinemaSupplierDeal({ rivalStudioId: supplierRivalId, years: yrs, includeTraditional: supplierTraditional, includeHybrid: supplierHybrid }) : null;
+          const feeM = parseFloat(supplierFee) || 0;
+          return (
+            <View style={s.modalBg}>
+              <SafeAreaView edges={['top']} style={{ width: '100%' }}>
+                <View style={[s.modalCard, { maxHeight: '90%' }]}>
+                  <ScrollView contentContainerStyle={{ paddingBottom: 14 }} keyboardShouldPersistTaps="handled">
+                    <Text style={s.modalTitle}>Cinema Supplier Deal</Text>
+                    <Text style={s.modalSub}>A rival studio routes ALL their theatrical releases (traditional and/or hybrid) into your owned cinemas for the term — synced with their existing chain partners. You keep {Math.round((quote?.revShareToPlayer || 0.85) * 100)}% of cinema-side revenue per routed release.</Text>
+
+                    <Text style={s.fieldLbl}>SUPPLIER STUDIO</Text>
+                    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 6 }}>
+                      {state.rivals.map(r => (
+                        <TouchableOpacity key={r.id} style={[s.modeChip, supplierRivalId === r.id && { backgroundColor: T.magenta, borderColor: T.magenta }]}
+                          onPress={() => {
+                            setSupplierRivalId(r.id);
+                            const q = quoteCinemaSupplierDeal({ rivalStudioId: r.id, years: yrs || 5, includeTraditional: supplierTraditional, includeHybrid: supplierHybrid });
+                            setSupplierFee(q.feeM.toFixed(1));
+                          }}
+                          testID={`supplier-rival-${r.id}`}>
+                          <Text style={[s.modeChipTxt, supplierRivalId === r.id && { color: T.cardDark }]}>{r.name}</Text>
+                        </TouchableOpacity>
+                      ))}
+                    </ScrollView>
+
+                    <Text style={s.fieldLbl}>YEARS (1–10)</Text>
+                    <TextInput value={supplierYears} onChangeText={(v) => {
+                      const nv = v.replace(/[^0-9]/g, ''); setSupplierYears(nv);
+                      if (supplierRivalId) { const q = quoteCinemaSupplierDeal({ rivalStudioId: supplierRivalId, years: parseInt(nv || '0', 10) || 0, includeTraditional: supplierTraditional, includeHybrid: supplierHybrid }); setSupplierFee(q.feeM.toFixed(1)); }
+                    }} keyboardType="numeric" maxLength={2} style={s.inp} testID="supplier-years" />
+
+                    <Text style={s.fieldLbl}>RELEASE STYLES TO ROUTE</Text>
+                    <View style={{ flexDirection: 'row', gap: 8 }}>
+                      <TouchableOpacity style={[s.modeChip, supplierTraditional && { backgroundColor: T.green, borderColor: T.green }]} onPress={() => { setSupplierTraditional(v => !v); if (supplierRivalId) { const q = quoteCinemaSupplierDeal({ rivalStudioId: supplierRivalId, years: yrs, includeTraditional: !supplierTraditional, includeHybrid: supplierHybrid }); setSupplierFee(q.feeM.toFixed(1)); } }} testID="supplier-traditional">
+                        <MaterialCommunityIcons name="filmstrip" size={14} color={supplierTraditional ? T.cardDark : T.green} />
+                        <Text style={[s.modeChipTxt, supplierTraditional && { color: T.cardDark }]}>Traditional</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity style={[s.modeChip, supplierHybrid && { backgroundColor: T.cyan, borderColor: T.cyan }]} onPress={() => { setSupplierHybrid(v => !v); if (supplierRivalId) { const q = quoteCinemaSupplierDeal({ rivalStudioId: supplierRivalId, years: yrs, includeTraditional: supplierTraditional, includeHybrid: !supplierHybrid }); setSupplierFee(q.feeM.toFixed(1)); } }} testID="supplier-hybrid">
+                        <MaterialCommunityIcons name="theater" size={14} color={supplierHybrid ? T.cardDark : T.cyan} />
+                        <Text style={[s.modeChipTxt, supplierHybrid && { color: T.cardDark }]}>Hybrid</Text>
+                      </TouchableOpacity>
+                    </View>
+
+                    <Text style={s.fieldLbl}>UPFRONT FEE YOU PAY ($M)</Text>
+                    <TextInput value={supplierFee} onChangeText={(v) => setSupplierFee(v.replace(/[^0-9.]/g, ''))} keyboardType="decimal-pad" maxLength={8} style={s.inp} testID="supplier-fee" />
+
+                    {quote && !quote.error ? (
+                      <View style={s.quoteBox}>
+                        <Text style={s.quoteLbl}>FAIR ESTIMATE</Text>
+                        <Text style={s.quoteVal}>${quote.feeM.toFixed(1)}M</Text>
+                        <Text style={s.quoteSub}>~{quote.estReleasesPerYear} releases/yr · +${quote.perReleaseKickbackM}M kickback per routed film · {Math.round(quote.revShareToPlayer * 100)}% rev share · Your cash ${state.player.cash.toFixed(2)}B</Text>
+                      </View>
+                    ) : quote?.error ? (
+                      <Text style={[s.modalSub, { color: T.red, marginTop: 8 }]}>{quote.error}</Text>
+                    ) : null}
+
+                    <View style={{ flexDirection: 'row', gap: 8, marginTop: 14 }}>
+                      <TouchableOpacity style={[s.cancelBtn, { flex: 1 }]} onPress={() => setSupplierOpen(false)} testID="supplier-cancel">
+                        <Text style={s.cancelTxt}>Cancel</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        style={[s.signBtn, { flex: 1, backgroundColor: T.magenta }]}
+                        onPress={() => {
+                          if (!supplierRivalId || !rival) return;
+                          if (yrs < 1 || yrs > 10) { uiAlert('Invalid', 'Years must be 1–10.'); return; }
+                          if (feeM <= 0) { uiAlert('Invalid', 'Set a fee.'); return; }
+                          const r = signCinemaSupplierDeal({ rivalStudioId: supplierRivalId, years: yrs, includeTraditional: supplierTraditional, includeHybrid: supplierHybrid, upfrontFeeM: feeM });
+                          if (r.error) { uiAlert('Cannot sign', r.error); return; }
+                          setSupplierOpen(false);
+                          uiAlert('Supplier Deal Signed ✓', `${rival.name} will start routing releases into your cinemas.`);
+                        }}
+                        testID="supplier-sign"
+                      >
+                        <MaterialCommunityIcons name="handshake" size={18} color={T.cardDark} />
+                        <Text style={s.signTxt}>SIGN DEAL</Text>
+                      </TouchableOpacity>
+                    </View>
+                  </ScrollView>
+                </View>
+              </SafeAreaView>
+            </View>
+          );
+        })()}
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -1074,4 +1407,14 @@ const s = StyleSheet.create({
   quoteLbl: { color: T.green, fontWeight: '900', fontSize: 11, letterSpacing: 1 },
   quoteVal: { color: T.text, fontWeight: '900', fontSize: 22, marginTop: 4 },
   quoteSub: { color: T.textDim, fontSize: 11, marginTop: 4 },
+  modeChip: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, paddingVertical: 7, borderRadius: 16, borderWidth: 2, borderColor: T.border, backgroundColor: T.cardDark },
+  modeChipTxt: { color: T.text, fontWeight: '900', fontSize: 12 },
+  qtyPreset: { paddingHorizontal: 10, paddingVertical: 8, borderRadius: 8, borderWidth: 2, borderColor: T.border, backgroundColor: T.cardDark },
+  qtyPresetTxt: { color: T.text, fontWeight: '900', fontSize: 11 },
+
+  supplierBar: { backgroundColor: T.cardDark, padding: 10, borderRadius: 8, borderWidth: 2, borderColor: T.magenta, marginBottom: 8 },
+  supplierLbl: { color: T.magenta, fontWeight: '900', fontSize: 11, letterSpacing: 1.5, marginBottom: 6 },
+  supplierRow: { flexDirection: 'row', alignItems: 'center', backgroundColor: T.card, padding: 8, borderRadius: 6, marginBottom: 4, borderWidth: 1, borderColor: T.border },
+  supplierName: { color: T.text, fontWeight: '900', fontSize: 13 },
+  supplierSub: { color: T.textDim, fontSize: 11, marginTop: 2 },
 });

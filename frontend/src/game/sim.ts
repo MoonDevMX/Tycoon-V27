@@ -1,4 +1,4 @@
-import { GameState, Movie, Studio, Talent, Franchise, AudienceSegment, ColorTrait, DealType, Role, StreamingService, ReleaseStrategy, Genre, LicenseOffer, Festival, FestivalLot, CinemaDeal, CinemaRegion, FranchiseOffer, FranchiseOfferKind, BulkCatalogOffer } from './types';
+import { GameState, Movie, Studio, Talent, Franchise, AudienceSegment, ColorTrait, DealType, Role, StreamingService, ReleaseStrategy, Genre, LicenseOffer, Festival, FestivalLot, CinemaDeal, CinemaRegion, FranchiseOffer, FranchiseOfferKind, BulkCatalogOffer, CinemaSupplierDeal } from './types';
 import { GENRE_ICON, RIVAL_NAMES, STUDIO_LOGOS, arcGenreFit, computeChemistryBonus, contractTerms, dealTerms, generateReviews, genFranchiseName, genPlot, genTalent, genTitleSubtitle, holidayFor, pick, randInt, uid, GENRES, WEEKS_PER_YEAR, COLORS, relKey, nudgeRelInPlace, defaultTiers, genServiceName, recomputeStreamingSubs, effectiveSkillFor, aiBudgetForRating, licenseDesirability, licenseOfferDialog, FESTIVAL_TEMPLATES, CINEMA_CHAINS, cinemaDealRange, cinemaStudioShareForWeek, seedExternalLicensors, quoteIPLicenseFee, ipBoostsForMovie } from './data';
 import { computeMarketingEfficiency, MARKETING_CHANNELS, ageWeightsForSegment } from './marketing';
 
@@ -359,12 +359,46 @@ function seedHistory(s: GameState): GameState {
       s.rivals[idx] = { ...r, releases: myMovies.length, totalBO: +totalBO.toFixed(3), awards: totalAwards };
     }
   }
-  // Seed each rival streaming service catalog with 15-40 of their owner's released movies (newest first)
+  // Seed each rival streaming service catalog with 15-40 of their owner's released movies (newest first),
+  // and distribute tier access across tiers (newer/higher-critic films stick to premium tiers, mid films
+  // span standard+, older films are available to all tiers). Plus allow non-exclusive cross-licensing
+  // between rival services so some films appear in 2+ catalogs.
   const seededServices = s.streamingServices.map(svc => {
     const ownerMovies = movies.filter(m => m.studioId === svc.studioId).sort((a, b) => (b.releaseYear * 100 + b.releaseWeek) - (a.releaseYear * 100 + a.releaseWeek));
     const take = ownerMovies.slice(0, randInt(15, 40)).map(m => m.id);
-    return { ...svc, catalogMovieIds: take, launchedYear: s.year - randInt(3, 12) };
+    const tiersByPrice = [...svc.tiers].sort((a, b) => a.price - b.price);
+    const tierAcc: Record<string, string[]> = {};
+    for (const mid of take) {
+      const m = movies.find(mm => mm.id === mid);
+      if (!m) continue;
+      const ageY = s.year - m.releaseYear;
+      const critic = m.criticScore || 60;
+      // Newer + acclaimed → premium only ; mid → top-two tiers ; older → all tiers
+      if (ageY < 2 && critic >= 75) tierAcc[mid] = [tiersByPrice[tiersByPrice.length - 1].id];
+      else if (ageY < 4 && critic >= 60) tierAcc[mid] = tiersByPrice.slice(Math.max(0, tiersByPrice.length - 2)).map(t => t.id);
+      else tierAcc[mid] = []; // empty = all tiers
+    }
+    return { ...svc, catalogMovieIds: take, movieTierAccess: tierAcc, launchedYear: s.year - randInt(3, 12) };
   });
+  // Cross-license: 15% chance for each released non-exclusive film to also be in 1-2 OTHER services
+  // (simulates real-world non-exclusive licensing). Skips originals (m.brand === 'Original' && m.studioId === svc.studioId is the only legal home).
+  for (const m of movies) {
+    if (m.status !== 'released') continue;
+    if (Math.random() > 0.15) continue;
+    const otherSvcs = seededServices.filter(svc => svc.studioId !== m.studioId);
+    if (otherSvcs.length === 0) continue;
+    const extra = otherSvcs.sort(() => Math.random() - 0.5).slice(0, randInt(1, 2));
+    for (const svc of extra) {
+      if (svc.catalogMovieIds.includes(m.id)) continue;
+      // Add via the licensedMovies entries (non-owner content needs a license entry)
+      const tIds = svc.tiers.length >= 3 ? svc.tiers.sort((a, b) => a.price - b.price).slice(1).map(t => t.id) : [];
+      svc.catalogMovieIds = [...svc.catalogMovieIds, m.id];
+      svc.licensedMovies = [...(svc.licensedMovies || []), {
+        movieId: m.id, tierIds: tIds, feePaid: randInt(2, 12),
+        yearsLicensed: 3, expiresWeek: s.week, expiresYear: s.year + randInt(2, 4),
+      }];
+    }
+  }
   // Mark which movies are in streaming
   for (const svc of seededServices) {
     for (const mid of svc.catalogMovieIds) {
@@ -2557,25 +2591,30 @@ export function proposeBulkCatalogLicense(state: GameState, args: { fromRivalStu
   if (dealKind === 'catalog' && args.movieIds.length === 0) return { state, error: 'Select at least 1 movie.' };
   if (args.years < 1 || args.years > 10) return { state, error: 'Years must be 1–10.' };
   const playerId = state.player.id;
+  // Direction: if fromRivalStudioId === playerId, player is the SELLER (outbound offer to a rival).
+  const playerIsSeller = args.fromRivalStudioId === playerId;
+  const fromId = playerIsSeller ? playerId : playerId; // (player is always one side)
   const targetId = args.toRivalStudioId!;
   if (!targetId || targetId === playerId) return { state, error: 'Target rival required.' };
-  // Validate
+  // Validate ownership of the films/franchise
   if (dealKind === 'catalog') {
-    const bad = args.movieIds.find(id => state.movies.find(m => m.id === id)?.studioId !== targetId);
-    if (bad) return { state, error: 'Some selected movies are not owned by that studio.' };
+    const ownerNeeded = playerIsSeller ? playerId : targetId;
+    const bad = args.movieIds.find(id => state.movies.find(m => m.id === id)?.studioId !== ownerNeeded);
+    if (bad) return { state, error: 'Some selected movies are not owned by the selling studio.' };
   }
   if (dealKind === 'franchise_bulk') {
     if (!args.franchiseId) return { state, error: 'Franchise required.' };
     const fr = state.franchises.find(f => f.id === args.franchiseId);
     if (!fr) return { state, error: 'Franchise not found.' };
-    if (fr.studioId !== targetId) return { state, error: 'Franchise belongs to a different studio.' };
+    const ownerNeeded = playerIsSeller ? playerId : targetId;
+    if (fr.studioId !== ownerNeeded) return { state, error: 'Franchise belongs to a different studio.' };
   }
   if (dealKind === 'future_releases') {
     if (!args.futureMovieCount || args.futureMovieCount < 1 || args.futureMovieCount > 50) return { state, error: 'Movie count must be 1–50.' };
   }
   const offer: BulkCatalogOffer = {
     id: uid('bco_'),
-    fromStudioId: playerId,
+    fromStudioId: fromId,
     toStudioId: targetId,
     movieIds: args.movieIds.slice(),
     priceB: +args.priceB.toFixed(3),
@@ -2591,6 +2630,7 @@ export function proposeBulkCatalogLicense(state: GameState, args: { fromRivalStu
     franchiseId: args.franchiseId,
     futureMovieCount: args.futureMovieCount,
     tierIds: args.tierIds && args.tierIds.length ? [...args.tierIds] : undefined,
+    message: playerIsSeller ? 'Player outbound offer' : undefined,
   };
   return resolveBulkCatalogAi({ ...state, bulkCatalogOffers: [...(state.bulkCatalogOffers || []), offer] }, offer.id);
 }
@@ -2605,7 +2645,14 @@ function resolveBulkCatalogAi(state: GameState, offerId: string): { state: GameS
   if (dealKind === 'catalog') fair = quoteBulkCatalogValue(state, offer.movieIds, offer.years);
   else if (dealKind === 'future_releases') fair = quoteFutureReleasesValueB(state, offer.toStudioId, offer.futureMovieCount || 1, offer.years);
   else if (dealKind === 'franchise_bulk' && offer.franchiseId) fair = quoteFranchiseBulkValueB(state, offer.franchiseId, offer.years);
-  const aiIsSeller = offer.fromStudioId === state.player.id; // player buying = AI selling
+  // Detect direction: who actually owns the content being licensed?
+  let contentOwnerId: string | undefined;
+  if (dealKind === 'franchise_bulk' && offer.franchiseId) contentOwnerId = state.franchises.find(f => f.id === offer.franchiseId)?.studioId;
+  else if (dealKind === 'catalog' && offer.movieIds.length > 0) contentOwnerId = state.movies.find(m => m.id === offer.movieIds[0])?.studioId;
+  else contentOwnerId = offer.toStudioId; // future_releases — content from rival side by convention
+  const playerIsSeller = contentOwnerId === state.player.id;
+  // AI is the OTHER side of the deal — if player is seller, AI is buyer; if player is buyer, AI is seller.
+  const aiIsSeller = !playerIsSeller;
   const aiRounds = offer.history.filter(h => h.actor === 'to').length;
   const decision = aiTradeResponse(fair, offer.priceB, aiIsSeller, aiRounds, offer.maxRounds);
   if (decision.action === 'accept') return finalizeBulkCatalog(state, offer.id);
@@ -2673,8 +2720,11 @@ function finalizeBulkCatalog(state: GameState, offerId: string): { state: GameSt
   const idx = offers.findIndex(o => o.id === offerId);
   if (idx < 0) return { state, error: 'Offer missing.' };
   const o = offers[idx];
-  // Buyer = fromStudio (the party requesting the bundle). Seller = toStudio.
-  const buyerId = o.fromStudioId, sellerId = o.toStudioId;
+  // Buyer = whoever is ACQUIRING the content rights (i.e. the side that will host the film on its streaming service).
+  // The streaming service ID always belongs to the buyer.
+  const svcOwner = (state.streamingServices.find(s => s.id === o.serviceId))?.studioId;
+  const buyerId = svcOwner || o.fromStudioId;
+  const sellerId = buyerId === o.fromStudioId ? o.toStudioId : o.fromStudioId;
   const buyer = buyerId === state.player.id ? state.player : state.rivals.find(r => r.id === buyerId);
   if (!buyer || buyer.cash < o.priceB) {
     offers[idx] = { ...o, status: 'rejected', message: 'Buyer lacks cash.' };
@@ -2910,6 +2960,8 @@ export function tickWeek(state: GameState): GameState {
   s = processOutboundRoyalties(s);
   // V30 — Tick player-owned cinemas (opex, revenue, scheduled run advancement)
   s = tickOwnedCinemas(s);
+  // NEW — Cinema Supplier Deals: process kickbacks + revenue routing from rival releases.
+  s = tickCinemaSupplierDeals(s);
   // V30 — Cinema Manager: every 4 weeks, scan for new deals to propose
   if (s.week % 4 === 0 && (s.cinemaProposals || []).length < 6) {
     s = generateCinemaProposals(s).state;
@@ -3860,3 +3912,114 @@ export function tickOwnedCinemas(state: GameState): GameState {
   if (totalRevenue * 1000 > 0.1) news.push({ week: state.week, year: state.year, text: `🎟 Owned cinemas: +$${(totalRevenue * 1000).toFixed(1)}M revenue, -$${totalOpex.toFixed(1)}M opex.` });
   return { ...state, ownedCinemas: updated, player, newsLog: [...news, ...state.newsLog].slice(0, 100) };
 }
+
+
+// ---------- CINEMA SUPPLIER DEALS ----------
+// Blanket deal: a rival studio routes all its traditional/hybrid releases into the player's owned cinemas.
+// Pay-per-release kickback + revenue-share. Player commits cinema capacity in exchange for guaranteed flow of films.
+
+export function quoteCinemaSupplierDeal(state: GameState, args: { rivalStudioId: string; years: number; includeTraditional: boolean; includeHybrid: boolean }): { feeM: number; perReleaseKickbackM: number; revShareToPlayer: number; estReleasesPerYear: number; error?: string } {
+  const rival = state.rivals.find(r => r.id === args.rivalStudioId);
+  if (!rival) return { feeM: 0, perReleaseKickbackM: 0, revShareToPlayer: 0, estReleasesPerYear: 0, error: 'Rival not found.' };
+  if (args.years < 1 || args.years > 10) return { feeM: 0, perReleaseKickbackM: 0, revShareToPlayer: 0, estReleasesPerYear: 0, error: 'Years must be 1–10.' };
+  if (!args.includeTraditional && !args.includeHybrid) return { feeM: 0, perReleaseKickbackM: 0, revShareToPlayer: 0, estReleasesPerYear: 0, error: 'Pick at least one release style.' };
+  // Estimate by counting rival's films released in past 2 years matching style.
+  const recent = state.movies.filter(m => m.studioId === args.rivalStudioId && m.status === 'released' && (state.year - m.releaseYear) <= 2);
+  const matching = recent.filter(m => (args.includeTraditional && (m.releaseStrategy || 'theatrical') === 'theatrical') || (args.includeHybrid && m.releaseStrategy === 'hybrid'));
+  const estReleasesPerYear = Math.max(2, Math.round(matching.length / 2));
+  const baseFeeM = +(estReleasesPerYear * args.years * 8).toFixed(1); // ~$8M per expected release upfront
+  const perReleaseKickbackM = 1.5; // rival pays player $1.5M per actual release routed
+  const revShareToPlayer = 0.85; // owned cinemas keep 85% of cinema-side gross
+  return { feeM: baseFeeM, perReleaseKickbackM, revShareToPlayer, estReleasesPerYear };
+}
+
+export function signCinemaSupplierDeal(state: GameState, args: { rivalStudioId: string; years: number; includeTraditional: boolean; includeHybrid: boolean; upfrontFeeM: number }): { state: GameState; deal?: CinemaSupplierDeal; error?: string } {
+  const q = quoteCinemaSupplierDeal(state, args);
+  if (q.error) return { state, error: q.error };
+  if ((state.ownedCinemas || []).length === 0) return { state, error: 'Build at least one owned cinema first.' };
+  const rival = state.rivals.find(r => r.id === args.rivalStudioId)!;
+  // Player pays rival upfront (this is a SUPPLY deal — rival gives access to their slate)
+  if (state.player.cash < args.upfrontFeeM / 1000) return { state, error: `Need $${(args.upfrontFeeM / 1000).toFixed(2)}B cash.` };
+  const player = { ...state.player, cash: +(state.player.cash - args.upfrontFeeM / 1000).toFixed(3) };
+  const rivals = state.rivals.map(r => r.id === args.rivalStudioId ? { ...r, cash: +(r.cash + args.upfrontFeeM / 1000).toFixed(3) } : r);
+  const deal: CinemaSupplierDeal = {
+    id: uid('csd_'),
+    rivalStudioId: args.rivalStudioId,
+    signedWeek: state.week, signedYear: state.year,
+    expiresWeek: state.week, expiresYear: state.year + args.years,
+    upfrontFeeM: args.upfrontFeeM,
+    upfrontPaidByPlayer: true,
+    revShareToPlayer: q.revShareToPlayer,
+    perReleaseKickbackM: q.perReleaseKickbackM,
+    includeTraditional: args.includeTraditional,
+    includeHybrid: args.includeHybrid,
+    routedReleasesCount: 0,
+    lifetimeRevenueToPlayerB: 0,
+  };
+  const news = [{ week: state.week, year: state.year, text: `🤝 ${state.player.name} signs ${args.years}-yr cinema supplier deal with ${rival.name} ($${(args.upfrontFeeM).toFixed(1)}M upfront; ${q.revShareToPlayer*100}% rev share).` }, ...state.newsLog].slice(0, 100);
+  return { state: { ...state, player, rivals, cinemaSupplierDeals: [...(state.cinemaSupplierDeals || []), deal], newsLog: news }, deal };
+}
+
+export function cancelCinemaSupplierDeal(state: GameState, dealId: string): { state: GameState; error?: string } {
+  const list = (state.cinemaSupplierDeals || []).slice();
+  const i = list.findIndex(d => d.id === dealId);
+  if (i < 0) return { state, error: 'Deal not found.' };
+  list.splice(i, 1);
+  return { state: { ...state, cinemaSupplierDeals: list } };
+}
+
+// Process weekly supplier-deal effects: expire stale deals, grant kickbacks when rival films enter their first
+// theatrical week, and pipe a synthetic boost of cinema-side revenue from those films to the player.
+function tickCinemaSupplierDeals(state: GameState): GameState {
+  const deals = state.cinemaSupplierDeals || [];
+  if (deals.length === 0) return state;
+  let player = state.player;
+  let rivals = state.rivals.slice();
+  const news = state.newsLog.slice();
+  const ownedCinemasCount = (state.ownedCinemas || []).length;
+  if (ownedCinemasCount === 0) return state;
+  const updatedDeals: CinemaSupplierDeal[] = [];
+  for (const d of deals) {
+    // Expire
+    const expired = d.expiresYear < state.year || (d.expiresYear === state.year && d.expiresWeek <= state.week);
+    if (expired) {
+      news.unshift({ week: state.week, year: state.year, text: `📜 Cinema supplier deal with ${state.rivals.find(r => r.id === d.rivalStudioId)?.name || 'rival'} expired.` });
+      continue;
+    }
+    // Look at rival films released this week (just turned 'released' in current state)
+    const rivalReleasesThisWeek = state.movies.filter(m =>
+      m.studioId === d.rivalStudioId &&
+      m.status === 'released' &&
+      m.releaseWeek === state.week && m.releaseYear === state.year &&
+      ((d.includeTraditional && (m.releaseStrategy || 'theatrical') === 'theatrical') || (d.includeHybrid && m.releaseStrategy === 'hybrid'))
+    );
+    let routed = 0;
+    let extraRevenueB = 0;
+    for (const m of rivalReleasesThisWeek) {
+      routed++;
+      // Rival pays kickback to player at release
+      const i = rivals.findIndex(r => r.id === d.rivalStudioId);
+      if (i >= 0 && rivals[i].cash >= d.perReleaseKickbackM / 1000) {
+        rivals[i] = { ...rivals[i], cash: +(rivals[i].cash - d.perReleaseKickbackM / 1000).toFixed(3) };
+        player = { ...player, cash: +(player.cash + d.perReleaseKickbackM / 1000).toFixed(3) };
+      }
+      // Pipe synthetic cinema-side revenue (~1% of expected lifetime BO routed through our cinemas)
+      const expBOb = (m as any).boxOffice || 0.05;
+      const slice = expBOb * 0.02 * Math.min(1, ownedCinemasCount / 100); // up to 2% routed via our cinemas
+      extraRevenueB += slice * d.revShareToPlayer;
+    }
+    if (extraRevenueB > 0) {
+      player = { ...player, cash: +(player.cash + extraRevenueB).toFixed(3) };
+    }
+    if (routed > 0) {
+      news.unshift({ week: state.week, year: state.year, text: `🎬 ${routed} ${state.rivals.find(r => r.id === d.rivalStudioId)?.name || 'rival'} release${routed === 1 ? '' : 's'} routed into your cinemas (supplier deal).` });
+    }
+    updatedDeals.push({
+      ...d,
+      routedReleasesCount: d.routedReleasesCount + routed,
+      lifetimeRevenueToPlayerB: +(d.lifetimeRevenueToPlayerB + extraRevenueB + (routed * d.perReleaseKickbackM / 1000)).toFixed(4),
+    });
+  }
+  return { ...state, player, rivals, cinemaSupplierDeals: updatedDeals, newsLog: news.slice(0, 100) };
+}
+

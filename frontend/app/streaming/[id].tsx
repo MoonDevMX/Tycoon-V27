@@ -655,6 +655,7 @@ export default function StreamingDetail() {
         return (
           <View style={s.modalBg}>
             <View style={s.modalCard}>
+              <ScrollView showsVerticalScrollIndicator={true} keyboardShouldPersistTaps="handled">
               <Text style={s.modalTitle}>License "{m.title}"</Text>
               <Text style={s.modalSub}>From {owner?.name} (rating {owner?.rating || '—'}★) {fr ? `· ${fr.name} (pop ${fr.popularity})` : ''}</Text>
               <Text style={s.modalLabel}>Duration</Text>
@@ -792,6 +793,7 @@ export default function StreamingDetail() {
                   <Text style={[s.actionTxt, { color: T.cardDark }]}>{licenseOfferedFee && parseFloat(licenseOfferedFee) < fee ? 'Negotiate' : 'Sign Deal'}</Text>
                 </TouchableOpacity>
               </View>
+              </ScrollView>
             </View>
           </View>
         );
@@ -1138,7 +1140,7 @@ const s = StyleSheet.create({
   licEditTxt: { color: T.cardDark, fontWeight: '900', fontSize: 11 },
   bulkCheckbox: { width: 22, height: 22, borderRadius: 4, borderWidth: 2, borderColor: T.magenta, alignItems: 'center', justifyContent: 'center', marginRight: 6 },
   modalBg: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.8)', alignItems: 'center', justifyContent: 'center', padding: 16 },
-  modalCard: { backgroundColor: T.cardDark, padding: 16, borderRadius: 14, width: '100%', maxWidth: 380, borderWidth: 2, borderColor: T.border },
+  modalCard: { backgroundColor: T.cardDark, padding: 16, borderRadius: 14, width: '100%', maxWidth: 380, maxHeight: '92%', borderWidth: 2, borderColor: T.border },
   modalTitle: { color: T.text, fontWeight: '900', fontSize: 18, marginBottom: 4 },
   modalSub: { color: T.textDim, fontSize: 12 },
   modalLabel: { color: T.textDim, fontSize: 11, fontWeight: '800', marginTop: 10, marginBottom: 4 },

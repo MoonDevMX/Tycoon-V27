@@ -284,6 +284,28 @@ export interface GameState {
   cinemaCalendar?: CinemaSchedule[];
   // V30 — Player-owned cinemas (built & operated directly; 100% cinema-share)
   ownedCinemas?: OwnedCinema[];
+  // V32+V30 — Cinema Supplier Deals: rival studios route ALL their traditional/hybrid releases into the player's owned cinemas (revenue share)
+  cinemaSupplierDeals?: CinemaSupplierDeal[];
+}
+
+// Cinema Supplier Deal — long-running blanket distribution agreement where a rival studio
+// agrees to project ALL its traditional/hybrid theatrical releases into the player's owned-cinema
+// network (in addition to their own chain partners). The player keeps cinema-side revenue; the
+// studio gets reach/marketing exposure and a small kickback per release.
+export interface CinemaSupplierDeal {
+  id: string;
+  rivalStudioId: string;             // the studio sending us its movies
+  signedWeek: number; signedYear: number;
+  expiresWeek: number; expiresYear: number;
+  upfrontFeeM: number;               // $M paid by player (or rival) at signing
+  upfrontPaidByPlayer: boolean;      // true → player paid rival for exclusive supply; false → rival paid player for distribution
+  revShareToPlayer: number;          // 0.0–1.0 share of cinema-side gross routed to player (default 0.85 for owned cinemas)
+  perReleaseKickbackM: number;       // extra $M paid to player every time a new film auto-routes in
+  includeTraditional: boolean;       // route ‘traditional’ release-style films
+  includeHybrid: boolean;             // route ‘hybrid’ release-style films
+  // Lifetime stats
+  routedReleasesCount: number;
+  lifetimeRevenueToPlayerB: number;
 }
 
 // V30 — Player-built cinema sizes (screens, costs, opex)

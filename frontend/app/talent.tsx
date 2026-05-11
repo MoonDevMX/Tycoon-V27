@@ -276,19 +276,19 @@ export default function TalentScreen() {
         </View>
       )}
 
-      <ScrollView style={[s.filterStrip, !filtersExpanded && { maxHeight: 88 }]} contentContainerStyle={{ paddingVertical: 4 }} showsVerticalScrollIndicator={false}>
+      <View style={s.filterStrip}>
         {!selectMode ? <FilterRow opts={ROLE_OPTS} value={role} onChange={setRole} testIdPrefix="role" /> : null}
         <FilterRow opts={SORT_OPTS} value={sortKey} onChange={setSortKey} testIdPrefix="sort" accent={T.cyan} />
         {filtersExpanded ? (
-          <>
+          <ScrollView style={{ maxHeight: 300 }} showsVerticalScrollIndicator={false}>
             <FilterRow opts={GENDER_OPTS} value={gender} onChange={setGender} testIdPrefix="gender" />
             <ColorRow color={color} onChange={setColor} />
             <FilterRow opts={AGE_OPTS} value={ageBand} onChange={setAgeBand} testIdPrefix="age" />
             <FilterRow opts={STAR_OPTS} value={starBand} onChange={setStarBand} testIdPrefix="star" />
             <FilterRow opts={STATUS_OPTS} value={status} onChange={setStatus} testIdPrefix="status" accent={T.green} />
-          </>
+          </ScrollView>
         ) : null}
-      </ScrollView>
+      </View>
       <TouchableOpacity
         style={s.expandFilters}
         onPress={() => setFiltersExpanded(v => !v)}
@@ -474,35 +474,26 @@ export default function TalentScreen() {
 function FilterRow<K extends string>({ opts, value, onChange, testIdPrefix, accent }: { opts: { key: K; label: string }[]; value: K; onChange: (k: K) => void; testIdPrefix: string; accent?: string }) {
   const hi = accent || T.yellow;
   return (
-    <FlatList
-      horizontal
-      data={opts}
-      keyExtractor={o => o.key}
-      contentContainerStyle={{ paddingHorizontal: 8, gap: 6, paddingVertical: 4 }}
-      showsHorizontalScrollIndicator={false}
-      renderItem={({ item }) => (
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingHorizontal: 8, paddingVertical: 4 }}>
+      {opts.map(item => (
         <TouchableOpacity
+          key={item.key}
           onPress={() => onChange(item.key)}
           style={[s.chip, value === item.key && { backgroundColor: hi, borderColor: hi }]}
           testID={`${testIdPrefix}-${item.key}`}
         >
-          <Text style={[s.chipT, value === item.key && { color: T.cardDark }]}>{item.label}</Text>
+          <Text style={[s.chipT, value === item.key && { color: T.cardDark }]} numberOfLines={1}>{item.label}</Text>
         </TouchableOpacity>
-      )}
-    />
+      ))}
+    </View>
   );
 }
 
 function ColorRow({ color, onChange }: { color: 'any' | ColorTrait; onChange: (c: 'any' | ColorTrait) => void }) {
   const items: ('any' | ColorTrait)[] = ['any', ...COLORS];
   return (
-    <FlatList
-      horizontal
-      data={items}
-      keyExtractor={c => c}
-      contentContainerStyle={{ paddingHorizontal: 8, gap: 6, paddingVertical: 4 }}
-      showsHorizontalScrollIndicator={false}
-      renderItem={({ item }) => {
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingHorizontal: 8, paddingVertical: 4 }}>
+      {items.map(item => {
         const active = color === item;
         const isAny = item === 'any';
         const bg = active ? (isAny ? T.yellow : COLOR_HEX[item as ColorTrait]) : T.cardDark;
@@ -514,11 +505,11 @@ function ColorRow({ color, onChange }: { color: 'any' | ColorTrait; onChange: (c
             testID={`color-${item}`}
           >
             {!isAny && <View style={[s.dot, { backgroundColor: active ? T.cardDark : COLOR_HEX[item as ColorTrait] }]} />}
-            <Text style={[s.chipT, active && { color: T.cardDark }]}>{isAny ? 'Any Color' : COLOR_LABEL[item as ColorTrait]}</Text>
+            <Text style={[s.chipT, active && { color: T.cardDark }]} numberOfLines={1}>{isAny ? 'Any Color' : COLOR_LABEL[item as ColorTrait]}</Text>
           </TouchableOpacity>
         );
-      }}
-    />
+      })}
+    </View>
   );
 }
 
@@ -527,10 +518,10 @@ const s = StyleSheet.create({
   searchWrap: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingTop: 6, gap: 8 },
   search: { flex: 1, backgroundColor: T.cardDark, borderWidth: 2, borderColor: T.border, color: T.text, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 10, fontSize: 14 },
   count: { color: T.textDim, fontWeight: '700', fontSize: 12, minWidth: 56, textAlign: 'right' },
-  filterStrip: { maxHeight: 220 },
+  filterStrip: { paddingVertical: 4, backgroundColor: T.bg },
   expandFilters: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 6, backgroundColor: T.cardDark, borderTopWidth: 1, borderBottomWidth: 1, borderColor: T.border },
   expandFiltersTxt: { color: T.cyan, fontWeight: '900', fontSize: 11, letterSpacing: 1 },
-  chip: { backgroundColor: T.cardDark, borderWidth: 2, borderColor: T.border, paddingVertical: 6, paddingHorizontal: 12, borderRadius: 16 },
+  chip: { backgroundColor: T.cardDark, borderWidth: 2, borderColor: T.border, paddingVertical: 7, paddingHorizontal: 11, borderRadius: 16, minHeight: 32, justifyContent: 'center' },
   chipT: { color: T.text, fontWeight: '800', fontSize: 12 },
   row: { flexDirection: 'row', alignItems: 'center', backgroundColor: T.cardDark, padding: 10, borderRadius: 10, marginBottom: 8, borderWidth: 2, borderColor: T.border },
   rowMine: { borderColor: T.green, borderWidth: 2 },
